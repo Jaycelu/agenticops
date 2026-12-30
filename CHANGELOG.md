@@ -2,6 +2,29 @@
 
 All notable changes to **AgenticOps** are documented in this file.
 
+## [v0.4.0] - 2026-12-30 (Iterations A/B/C: Zabbix 7.0 · NetBox 4.4.7+ · ELK 7.x)
+
+### Added — Iteration A (`v0.2.3`)
+- **Entity Primary-Key Reconciliation Gate (`backend/mcphub/reconcile.py`)**: Compares NetBox (`name`/`primary_ip`) ↔ Zabbix 7.0 (`host`/`ip`) ↔ ELK 7.x (`host.name`/`host.ip`/`source.address`), flags orphans/casing/domain mismatches, suggests aliases, and gates Shadow Mode at `>= 95%` match rate (`GET /api/v2/reconcile/sample`, `POST /api/v2/reconcile/check`, UI on `/skills-policy`).
+- **Zabbix 7.0 MCP hardening (`backend/mcphub/zabbix_client.py`)**: Added `READ_ONLY` enforcement, per-minute sliding-window RPM limiter (`ZABBIX_MCP_RPM_LIMIT`), and `mpeirone_3tool` / `mhajder_ro` profile mapping (avoiding `initMAX`'s ~232-tool / ~100k-token bloat).
+- **ELK 7.x anchored search (`backend/mcphub/elastic_router.py`)**: Added `search_anchored_window()` defaulting to `ELK_VERSION_HINT=7.17` (`dsl_7x`), injecting exact NetBox-resolved IP/host and `±15m` `@timestamp` bounds + Kibana 7.x Discover deep-link.
+- **30-second alarm-storm coalescer (`backend/v2_graph/coalescer.py`)**: Groups alerts by `(site_id, /24 subnet or peer, signal_family, 30s slot)` at `POST /api/v2/intake` to prevent LLM fan-out.
+- **Topology-first parallel LangGraph retrieval (`backend/v2_graph/graph.py`)**: Split `_gather_context` into `anchor_topology` (NetBox first) → `gather_signals_parallel` (`asyncio.gather` Zabbix 7.0 + ELK 7.x).
+- **L1 IP/MAC/Port trace skill (`skills/ip-mac-port-trace/SKILL.md`)** + L1 read-only Copilot bar on `/` (`Home.vue`) routing straight to `/v2`.
+
+### Added — Iteration B (`v0.3.0`)
+- **Scoped `MemoryEntry` closed loop (`backend/v2_graph/memory_bridge.py`)**: Retrieves historical memories scoped by `site_id` / `signal_family` (blocking cross-site leaks) inside `diagnose_round` and persists `OUTCOME` memories on completion/accurate review.
+- **Shadow Mode blind-review gate (`backend/v2_graph/blind_review.py`)**: Persists operator verdicts (`accurate`, `partial`, `wrong`, `wrong_topology`) in `AutomationSetting`, computing live `top3_accuracy_pct` (`>= 80%`) and `wrong_topology_count` (`== 0`) via `POST /api/v2/incidents/{thread_id}/review` and `GET /api/v2/reviews/summary`, with annotation controls on `/v2` and summary on `/skills-policy`.
+
+### Added — Iteration C (`v0.4.0`)
+- **Deterministic execution ports & pre-change validation (`backend/v2_graph/execution_ports.py`)**: Added `AnsibleExecutionAdapter` (confined playbook path, `--check --diff` enforced under `OBSERVE_ONLY`), `NornirExecutionAdapter` (`dry_run`), and optional `BatfishValidationGate` integrated into `safety_critic` (`GET /api/v2/execution/adapters`, `POST /api/v2/execution/dry-run-preview`).
+- **Field rollout templates**: Added `.env.v2.example` and `docs/PRODUCTION_ROLLOUT_ZABBIX7_NETBOX4_ELK7.md`.
+- **Tests**: Added `backend/tests/integration/test_roadmap_abc.py`.
+
+### Changed
+- **GitHub Actions manual-only**: Switched `.github/workflows/ci.yml` trigger from `push`/`pull_request` to `workflow_dispatch` so pushing/merging to `main` does not launch automatic Action builds.
+- Bumped backend and frontend version to `0.4.0`.
+
 ## [v0.2.2] - 2026-12-30
 
 ### Added

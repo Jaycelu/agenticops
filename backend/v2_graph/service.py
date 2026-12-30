@@ -70,6 +70,14 @@ _SCENARIO_DEFAULTS: dict[str, dict[str, str]] = {
         "device_name": "edge-fw-sh-02",
         "target": "xe-0/0/1",
     },
+    "ip_mac_port_trace": {
+        "title": "未知 IP 10.10.20.88 定位与接入交换机端口溯源",
+        "severity": "minor",
+        "signal_family": "ip_trace",
+        "site_id": "sh-dc1",
+        "device_name": "agg-gw-sh-01",
+        "target": "10.10.20.88",
+    },
 }
 
 

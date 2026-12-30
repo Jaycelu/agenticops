@@ -84,32 +84,58 @@
     </section>
 
     <!-- MCPHub -->
-    <section v-else-if="tab === 'mcp'" class="app-panel app-list">
-      <div class="app-section-header">
-        <div>
-          <h2>外部平台 MCP 接入与深链</h2>
-          <p class="app-muted">已下线独立的资产/日志/Zabbix 复刻页，所有原始数据通过深链回跳源平台。</p>
-        </div>
-        <button type="button" class="app-button app-button-secondary" @click="probeMcp">重新探测能力</button>
-      </div>
-      <div class="app-grid-2">
-        <article v-for="srv in servers" :key="srv.server_id" class="app-subcard app-list">
-          <div class="row-top">
-            <strong>{{ srv.name }}</strong>
-            <span class="app-badge" :class="mcpBadge(srv.health_status)">{{ mcpStatusLabel(srv.health_status) }}</span>
+    <section v-else-if="tab === 'mcp'" class="app-list">
+      <div class="app-panel app-list">
+        <div class="app-section-header">
+          <div>
+            <h2>外部平台 MCP 接入与深链</h2>
+            <p class="app-muted">已下线独立的资产/日志/Zabbix 复刻页，所有原始数据通过深链回跳源平台。</p>
           </div>
-          <p class="app-muted app-mono">mode={{ srv.mode }} · detected={{ srv.detected_mode || '-' }}</p>
-          <p class="app-muted app-mono">tools={{ srv.allowed_tools.join(', ') }}</p>
-          <a
-            v-if="srv.deep_link_template"
-            :href="srv.deep_link_template.replace('{id}', '1')"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="app-link"
-          >
-            打开原平台 ↗
-          </a>
-        </article>
+          <button type="button" class="app-button app-button-secondary" @click="probeMcp">重新探测能力</button>
+        </div>
+        <div class="app-grid-2">
+          <article v-for="srv in servers" :key="srv.server_id" class="app-subcard app-list">
+            <div class="row-top">
+              <strong>{{ srv.name }}</strong>
+              <span class="app-badge" :class="mcpBadge(srv.health_status)">{{ mcpStatusLabel(srv.health_status) }}</span>
+            </div>
+            <p class="app-muted app-mono">mode={{ srv.mode }} · detected={{ srv.detected_mode || '-' }}</p>
+            <p class="app-muted app-mono">tools={{ srv.allowed_tools.join(', ') }}</p>
+            <a
+              v-if="srv.deep_link_template"
+              :href="srv.deep_link_template.replace('{id}', '1')"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="app-link"
+            >
+              打开原平台 ↗
+            </a>
+          </article>
+        </div>
+      </div>
+
+      <div class="app-panel app-list">
+        <div class="app-section-header">
+          <div>
+            <h2>三源实体对齐体检（数据治理门禁 ≥ 95%）</h2>
+            <p class="app-muted">核验 Zabbix 7.0 host ↔ NetBox 4.4.7 device/primary_ip ↔ ELK 7.x host.ip 对齐率与孤儿主机。</p>
+          </div>
+          <button type="button" class="app-button app-button-primary" @click="runReconcile">运行对齐体检</button>
+        </div>
+        <div v-if="reconcileResult" class="app-list">
+          <div class="app-actions" style="flex-wrap: wrap">
+            <span class="app-badge" :class="reconcileResult.gate_passed ? 'app-badge-success' : 'app-badge-danger'">
+              {{ reconcileResult.gate_passed ? '门禁通过' : '未达 95% 红线' }}
+            </span>
+            <span class="app-muted">三源匹配率：<strong>{{ reconcileResult.match_rate_pct }}%</strong>（{{ reconcileResult.matched_all_3_count }}/{{ reconcileResult.total_netbox_devices }}）</span>
+            <span class="app-muted">孤儿 Zabbix：{{ reconcileResult.orphan_zabbix.length }}</span>
+            <span class="app-muted">命名别名建议：{{ Object.keys(reconcileResult.alias_suggestions).length }}</span>
+          </div>
+          <p v-if="Object.keys(reconcileResult.alias_suggestions).length" class="app-muted app-mono">
+            别名映射：{{ JSON.stringify(reconcileResult.alias_suggestions) }}
+          </p>
+        </div>
+        <p v-else class="app-muted">先清洗实体主键，再进入 Shadow Mode，可显著降低大模型拓扑幻觉。</p>
       </div>
     </section>
 
@@ -232,6 +258,33 @@
         </div>
         <div v-else class="app-empty">点击「运行基准评测」查看门禁结果</div>
       </div>
+
+      <div class="app-panel app-list">
+        <h2>Shadow Mode 盲评准入（阶段 2 → 3）</h2>
+        <div v-if="reviewSummary" class="app-actions" style="flex-wrap: wrap">
+          <span class="app-badge" :class="reviewSummary.stage3_gate_passed ? 'app-badge-success' : 'app-badge-warning'">
+            {{ reviewSummary.stage3_gate_passed ? '达标' : '积累中' }}
+          </span>
+          <span class="app-muted">样本 {{ reviewSummary.total_reviews }} 例</span>
+          <span class="app-muted">Top-3 准确 {{ reviewSummary.top3_accuracy_pct }}%（目标 ≥ {{ reviewSummary.target_top3_pct }}%）</span>
+          <span class="app-muted">拓扑误引 {{ reviewSummary.wrong_topology_count }}</span>
+        </div>
+        <p v-else class="app-muted">在「Incident 调查画布」进行盲评标注后自动汇总。</p>
+      </div>
+
+      <div class="app-panel app-list">
+        <h2>确定性执行底座（Ansible / Nornir / Batfish）</h2>
+        <div v-if="execAdapters" class="app-list">
+          <div v-for="(ex, idx) in execAdapters.executors" :key="idx" class="row-top app-subcard">
+            <strong>{{ ex.name }}</strong>
+            <span class="app-badge app-badge-neutral">{{ ex.default_mode }} · {{ ex.status }}</span>
+          </div>
+          <div class="row-top app-subcard">
+            <strong>Batfish 变更前仿真校验</strong>
+            <span class="app-badge app-badge-neutral">{{ execAdapters.batfish_gate.status }}</span>
+          </div>
+        </div>
+      </div>
     </section>
 
     <div v-else class="app-embed-host">
@@ -283,6 +336,9 @@ const draftAutonomy = ref('L1')
 const draftSites = ref('')
 const scanResult = ref<ProactiveScanResult | null>(null)
 const evalResult = ref<EvalSuiteResult | null>(null)
+const reconcileResult = ref<Awaited<ReturnType<typeof v2Api.reconcileCheck>> | null>(null)
+const reviewSummary = ref<Awaited<ReturnType<typeof v2Api.reviewsSummary>> | null>(null)
+const execAdapters = ref<Awaited<ReturnType<typeof v2Api.executionAdapters>> | null>(null)
 const notice = reactive({ kind: 'info' as 'info' | 'success' | 'error', text: '' })
 
 const canManage = computed(() => Boolean(auth.user?.permissions.includes('automation.manage')))
@@ -309,10 +365,18 @@ function mcpStatusLabel(status: string): string {
 async function loadAll() {
   loading.value = true
   try {
-    const [sk, mcp, ks] = await Promise.all([v2Api.skills(), v2Api.mcpStatus(false), v2Api.getKillSwitch()])
+    const [sk, mcp, ks, rv, ex] = await Promise.all([
+      v2Api.skills(),
+      v2Api.mcpStatus(false),
+      v2Api.getKillSwitch(),
+      v2Api.reviewsSummary(),
+      v2Api.executionAdapters()
+    ])
     skills.value = sk
     servers.value = mcp.servers
     controls.value = ks
+    reviewSummary.value = rv
+    execAdapters.value = ex
     draftAutonomy.value = ks.global_autonomy_level || 'L1'
     draftSites.value = (ks.paused_site_ids || []).join(',')
     if (sk.length && !selectedSkill.value) {
@@ -403,6 +467,17 @@ async function executeEval() {
     notice.text = errMsg(err)
   } finally {
     evalBusy.value = false
+  }
+}
+
+async function runReconcile() {
+  try {
+    reconcileResult.value = await v2Api.reconcileCheck(true)
+    notice.kind = reconcileResult.value.gate_passed ? 'success' : 'info'
+    notice.text = `三源对齐体检完成：匹配率 ${reconcileResult.value.match_rate_pct}%。`
+  } catch (err) {
+    notice.kind = 'error'
+    notice.text = `体检失败：${errMsg(err)}`
   }
 }
 

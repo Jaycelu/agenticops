@@ -13,12 +13,22 @@ from auth.schemas import Principal
 from config.settings import settings
 from database import get_db
 from mcphub.hub import mcp_hub
+from mcphub.reconcile import reconcile_entities, sample_entity_snapshot
 from models.auth import SecurityAuditEvent
 from proactive.watcher import proactive_watcher, sample_telemetry_snapshot
 from skills_engine.loader import skill_registry
+from v2_graph.blind_review import blind_review_store
+from v2_graph.coalescer import alarm_coalescer
 from v2_graph.eval_suite import run_eval_suite
+from v2_graph.execution_ports import (
+    AnsibleExecutionAdapter,
+    BatfishValidationGate,
+    NornirExecutionAdapter,
+    list_execution_ports,
+)
 from v2_graph.im_approval import IMApprovalAdapter, SUPPORTED_IM_CHANNELS
 from v2_graph.itsm_adapter import JiraTicketAdapter, NetBoxBranchingGate, ServiceNowTicketAdapter
+from v2_graph.memory_bridge import record_outcome_memory
 from v2_graph.runtime_store import v2_runtime_store
 from v2_graph.service import v2_graph_service
 from v2_graph.tickets_port import adapter_registry_status
@@ -46,10 +56,35 @@ class ProactiveScanRequest(BaseModel):
 
 
 class SimulateIncidentRequest(BaseModel):
-    scenario: str = Field(default="bgp_flap", pattern="^(bgp_flap|crc_errors|high_cpu|link_down)$")
+    scenario: str = Field(default="bgp_flap", pattern="^(bgp_flap|crc_errors|high_cpu|link_down|ip_mac_port_trace)$")
     kind: str = Field(default="alert", pattern="^(alert|early_warning)$")
     title: str | None = None
     site_id: str | None = None
+    target: str | None = None
+
+
+class ReconcileCheckRequest(BaseModel):
+    snapshot: dict[str, Any] | None = None
+    use_sample: bool = True
+    min_match_pct: float | None = Field(default=None, ge=0.0, le=100.0)
+
+
+class AlarmIntakeRequest(BaseModel):
+    events: list[dict[str, Any]]
+    dispatch_incidents: bool = False
+
+
+class BlindReviewRequest(BaseModel):
+    verdict: str = Field(pattern="^(accurate|partial|wrong|wrong_topology)$")
+    notes: str = ""
+
+
+class ExecutionPreviewRequest(BaseModel):
+    executor: str = Field(default="ansible", pattern="^(ansible|nornir)$")
+    target_host: str
+    playbook_or_task: str = "safe_interface_check.yml"
+    variables: dict[str, Any] = Field(default_factory=dict)
+    check_mode: bool = True
 
 
 class ResumeIncidentRequest(BaseModel):
@@ -77,7 +112,7 @@ async def get_v2_overview(
     completed = sum(1 for item in incidents if item["status"] == "completed")
     total_tokens = sum(int(((item["state"] or {}).get("token_usage") or {}).get("total_tokens") or 0) for item in incidents)
     return {
-        "version": "v2.2-full",
+        "version": "v0.4.0-roadmap",
         "kpis": {
             "active_incidents": len(incidents),
             "waiting_human": waiting,
@@ -249,9 +284,128 @@ async def simulate_v2_incident(
         simulation=True,
         title=payload.title,
         site_id=payload.site_id,
+        target=payload.target,
         initiator_id=str(principal.user_id),
         initiator_name=principal.username,
     )
+
+
+@router.get("/reconcile/sample")
+async def get_reconcile_sample(
+    principal: Principal = Depends(require_permissions(Permission.CASES_READ.value)),
+):
+    return sample_entity_snapshot()
+
+
+@router.post("/reconcile/check")
+async def run_reconcile_check(
+    payload: ReconcileCheckRequest,
+    principal: Principal = Depends(require_permissions(Permission.CASES_READ.value)),
+):
+    snap = payload.snapshot if payload.snapshot else (sample_entity_snapshot() if payload.use_sample else {})
+    return reconcile_entities(snap, min_match_pct=payload.min_match_pct)
+
+
+@router.post("/intake")
+async def intake_and_coalesce_alarms(
+    payload: AlarmIntakeRequest,
+    principal: Principal = Depends(require_permissions(Permission.PROBES_RUN.value)),
+):
+    result = alarm_coalescer.coalesce(payload.events)
+    dispatched: list[str] = []
+    if payload.dispatch_incidents:
+        fam_to_scenario = {
+            "bgp": "bgp_flap",
+            "interface": "crc_errors",
+            "optical": "crc_errors",
+            "cpu": "high_cpu",
+            "link": "link_down",
+            "ip_trace": "ip_mac_port_trace",
+        }
+        for inc in result["incidents"][:10]:
+            sc = fam_to_scenario.get(inc["signal_family"], "bgp_flap")
+            created = await v2_graph_service.start_incident(
+                scenario=sc,
+                kind="alert",
+                simulation=True,
+                title=f"[聚合×{inc['coalesced_count']}] {inc['representative_device']} {inc['signal_family']}",
+                site_id=inc["site_id"],
+                initiator_id=str(principal.user_id),
+                initiator_name=principal.username,
+            )
+            dispatched.append(created["thread_id"])
+    result["dispatched_threads"] = dispatched
+    return result
+
+
+@router.post("/incidents/{thread_id}/review")
+async def submit_blind_review(
+    thread_id: str,
+    payload: BlindReviewRequest,
+    principal: Principal = Depends(require_permissions(Permission.CASES_READ.value)),
+    db: Session = Depends(get_db),
+):
+    try:
+        incident = await v2_graph_service.get_incident(thread_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    saved = blind_review_store.save_review(
+        db,
+        thread_id=thread_id,
+        verdict=payload.verdict,
+        notes=payload.notes,
+        reviewer_id=str(principal.user_id),
+        reviewer_name=principal.username,
+    )
+    if payload.verdict == "accurate":
+        st = incident["state"]
+        record_outcome_memory(
+            db,
+            thread_id=thread_id,
+            title=str(st.get("title") or thread_id),
+            summary=f"盲评准确：{payload.notes or 'confirmed'}",
+            site_id=str(st.get("site_id") or "default"),
+            signal_family=str(st.get("signal_family") or "generic"),
+            device_name=str(st.get("device_name") or "unknown"),
+            skill_name=(st.get("active_skills") or [{}])[0].get("name") if st.get("active_skills") else None,
+            confidence=0.95,
+            success_score=1.0,
+        )
+    return saved
+
+
+@router.get("/reviews/summary")
+async def get_blind_review_summary(
+    principal: Principal = Depends(require_permissions(Permission.CASES_READ.value)),
+    db: Session = Depends(get_db),
+):
+    return blind_review_store.summarize(db)
+
+
+@router.get("/execution/adapters")
+async def get_execution_adapters(
+    principal: Principal = Depends(require_permissions(Permission.CASES_READ.value)),
+):
+    return list_execution_ports()
+
+
+@router.post("/execution/dry-run-preview")
+async def preview_deterministic_execution(
+    payload: ExecutionPreviewRequest,
+    principal: Principal = Depends(require_permissions(Permission.CASES_READ.value)),
+):
+    batfish = BatfishValidationGate().validate_candidate(
+        plan_hash="preview",
+        target_device=payload.target_host,
+    )
+    adapter = AnsibleExecutionAdapter() if payload.executor == "ansible" else NornirExecutionAdapter()
+    exec_preview = adapter.preview_or_execute(
+        target_host=payload.target_host,
+        playbook_or_task=payload.playbook_or_task,
+        variables=payload.variables,
+        check_mode=payload.check_mode,
+    )
+    return {"executor": exec_preview, "batfish_gate": batfish}
 
 
 @router.post("/incidents/{thread_id}/resume")

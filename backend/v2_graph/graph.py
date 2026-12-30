@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import time
@@ -19,6 +20,8 @@ from skills_engine.loader import (
     intersect_allowed_tools,
     skill_registry,
 )
+from v2_graph.execution_ports import BatfishValidationGate
+from v2_graph.memory_bridge import record_outcome_memory, retrieve_scoped_memories
 from v2_graph.state import CriticFinding, IncidentState, compact_state_view
 from v2_graph.tickets_port import builtin_ticket_adapter
 
@@ -65,11 +68,55 @@ def _plan_hash(payload: dict[str, Any]) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def _sim_topology_anchor(scenario: str, device: str, target: str) -> dict[str, Any]:
+    if scenario == "crc_errors":
+        return {"device_name": device, "device_ip": "10.10.0.2", "device_vendor": "huawei", "interface": target, "peer_device": "agg-sw-sh-02", "peer_interface": "100GE1/0/2", "vlan": "core-transit", "downstream_count": 4, "deep_link": DeepLinkBuilder.netbox_device(settings.netbox_url or "https://netbox.example.local", 101)}
+    if scenario == "high_cpu":
+        return {"device_name": device, "device_ip": "10.20.0.1", "device_vendor": "cisco", "interface": "mgmt0", "peer_device": "nms-poller-01", "vlan": "mgmt", "downstream_count": 12, "deep_link": DeepLinkBuilder.netbox_changelogs(settings.netbox_url or "https://netbox.example.local", device)}
+    if scenario == "link_down":
+        return {"device_name": device, "device_ip": "10.10.0.3", "device_vendor": "junos", "interface": target, "peer_device": "core-sw-sh-01", "vlan": "campus-uplink", "downstream_count": 6, "deep_link": DeepLinkBuilder.netbox_device(settings.netbox_url or "https://netbox.example.local", 102)}
+    if scenario == "ip_mac_port_trace":
+        return {"device_name": device, "device_ip": "10.10.20.254", "device_vendor": "huawei", "interface": "GE0/0/18", "target_ip": target, "vlan": "VLAN200", "netbox_ipam_registered": True, "downstream_count": 1, "deep_link": DeepLinkBuilder.netbox_device(settings.netbox_url or "https://netbox.example.local", 205)}
+    return {"device_name": device, "device_ip": "10.10.0.1", "device_vendor": "huawei", "interface": "100GE0/0/1", "peer_ip": target, "peer_device": "isp-pe-01", "vlan": "ebgp-wan", "downstream_count": 8, "deep_link": DeepLinkBuilder.netbox_device(settings.netbox_url or "https://netbox.example.local", 1)}
+
+
 def _sim_context(scenario: str, device: str, target: str) -> tuple[str, list[dict[str, Any]]]:
     ts = _now_iso()
     kibana_base = settings.elk_kibana_url or settings.elk_url or "https://kibana.example.local"
     netbox_base = settings.netbox_url or "https://netbox.example.local"
     zabbix_base = settings.zabbix_url or "https://zabbix.example.local"
+    if scenario == "ip_mac_port_trace":
+        vendor = "huawei"
+        evidence = [
+            {
+                "id": "ev-nb-1",
+                "source": "netbox",
+                "tool_name": "netbox_search_objects",
+                "summary": f"NetBox 4.4.7 IPAM 锚定：IP {target} 属 VLAN200 办公网段，网关 {device} (10.10.20.254)。",
+                "collected_at": ts,
+                "direct_device": False,
+                "deep_link": DeepLinkBuilder.netbox_device(netbox_base, 205),
+            },
+            {
+                "id": "ev-zbx-1",
+                "source": "zabbix",
+                "tool_name": "zabbix_problem_get",
+                "summary": f"Zabbix 7.0：接入交换机 acc-sw-sh-08 (GE0/0/18) 近 1h 无端口 Down 或错包告警。",
+                "collected_at": ts,
+                "direct_device": False,
+                "deep_link": DeepLinkBuilder.zabbix_problem(zabbix_base, host_name="acc-sw-sh-08"),
+            },
+            {
+                "id": "ev-elk-1",
+                "source": "elastic",
+                "tool_name": "elk_search_logs",
+                "summary": f"ELK 7.x (±15m 精确窗口)：命中 DHCP/ARP 记录 {target} ↔ MAC 00:1e:c9:4a:2b:11，上联 acc-sw-sh-08 GE0/0/18。",
+                "collected_at": ts,
+                "direct_device": False,
+                "deep_link": DeepLinkBuilder.kibana_discover(kibana_base, query=f'"{target}" AND (ARP OR DHCP)', from_time="now-15m"),
+            },
+        ]
+        return vendor, evidence
     if scenario == "crc_errors":
         vendor = "huawei"
         evidence = [
@@ -199,6 +246,16 @@ def _sim_context(scenario: str, device: str, target: str) -> tuple[str, list[dic
 
 def _sim_probe_evidence(scenario: str, device: str, target: str) -> dict[str, Any]:
     ts = _now_iso()
+    if scenario == "ip_mac_port_trace":
+        return {
+            "id": "ev-probe-1",
+            "source": "device_probe",
+            "tool_name": "network.interface_status",
+            "summary": f"实机只读确认：acc-sw-sh-08 GE0/0/18 UP (VLAN200)，MAC 表确认 00:1e:c9:4a:2b:11 对应 {target}。",
+            "collected_at": ts,
+            "direct_device": True,
+            "data": {"parsed": {"link_up": True, "vlan": 200, "mac": "00:1e:c9:4a:2b:11"}},
+        }
     if scenario == "crc_errors":
         return {
             "id": "ev-probe-1",
@@ -243,6 +300,17 @@ def _sim_probe_evidence(scenario: str, device: str, target: str) -> dict[str, An
 def _sim_hypotheses(scenario: str, has_probe: bool, evidence_ids: list[str]) -> list[dict[str, Any]]:
     non_probe = [eid for eid in evidence_ids if not eid.startswith("ev-probe")]
     probe = [eid for eid in evidence_ids if eid.startswith("ev-probe")]
+    if scenario == "ip_mac_port_trace":
+        return [
+            {
+                "id": "h1",
+                "title": "已完成 IP→MAC→接入端口溯源：acc-sw-sh-08 GE0/0/18 (VLAN200)",
+                "confidence": 0.94 if has_probe else 0.72,
+                "supporting_evidence_ids": non_probe + probe,
+                "contradicting_evidence_ids": [],
+                "verification_gap": None if has_probe else "待通过只读探针确认实时 MAC 绑定端口",
+            },
+        ]
     if scenario == "crc_errors":
         return [
             {
@@ -381,45 +449,46 @@ def build_incident_graph(
             ),
         }
 
-    async def _gather_context(state: IncidentState) -> dict[str, Any]:
+    async def _anchor_topology(state: IncidentState) -> dict[str, Any]:
+        """Step 1 (NetBox-first): anchor IP/vendor/peer/cable BEFORE querying Zabbix 7.0 & ELK 7.x."""
         device = state.get("device_name") or "edge-gw-sh-01"
         target = state.get("target") or "10.255.1.2"
         scenario = state.get("scenario") or "bgp_flap"
         allowed_ro = set((state.get("effective_allowed_tools") or {}).get("read_only") or [])
 
         if state.get("simulation"):
-            vendor, evidence = _sim_context(scenario, device, target)
+            anchor = _sim_topology_anchor(scenario, device, target)
+            vendor, sim_ev = _sim_context(scenario, device, target)
+            nb_evidence = [e for e in sim_ev if e["source"] == "netbox"]
         else:
             vendor = state.get("device_vendor") or "unknown"
-            evidence = []
-            ts = _now_iso()
-            for tool_name, args in (
-                ("netbox_search_objects", {"q": device}),
-                ("zabbix_problem_get", {"host": device}),
-                ("elk_search_logs", {"query_text": device, "minutes": 60}),
-            ):
-                if allowed_ro and tool_name not in allowed_ro and tool_name != "elk_search_logs":
-                    continue
-                res = await active_hub.invoke(
-                    tool_name,
-                    args,
-                    allowed_tools=allowed_ro or None,
-                    correlation_id=state.get("thread_id") or "",
-                )
-                evidence.append(
-                    {
-                        "id": f"ev-{res.server_id}-{uuid.uuid4().hex[:5]}",
-                        "source": res.server_id,
-                        "tool_name": res.tool_name,
-                        "summary": res.summary,
-                        "collected_at": ts,
-                        "direct_device": False,
-                        "deep_link": res.deep_link,
-                        "data": {"status": res.status, "error_hint": res.error_hint},
-                    }
-                )
+            res = await active_hub.invoke(
+                "netbox_search_objects",
+                {"q": device},
+                allowed_tools=allowed_ro or None,
+                correlation_id=state.get("thread_id") or "",
+            )
+            anchor = {
+                "device_name": device,
+                "device_ip": "",
+                "device_vendor": vendor,
+                "target": target,
+                "netbox_status": res.status,
+                "deep_link": res.deep_link,
+            }
+            nb_evidence = [
+                {
+                    "id": f"ev-netbox-{uuid.uuid4().hex[:5]}",
+                    "source": "netbox",
+                    "tool_name": res.tool_name,
+                    "summary": res.summary,
+                    "collected_at": _now_iso(),
+                    "direct_device": False,
+                    "deep_link": res.deep_link,
+                    "data": {"status": res.status, "error_hint": res.error_hint},
+                }
+            ]
 
-        # Tier-3 progressive disclosure: load vendor reference ONLY after NetBox/context gives vendor.
         ref_loaded = None
         active = state.get("active_skills") or []
         if active and vendor and vendor != "unknown":
@@ -432,13 +501,65 @@ def build_incident_graph(
 
         return {
             "device_vendor": vendor,
+            "anchored_topology": anchor,
             "vendor_reference_loaded": ref_loaded,
+            "evidence": nb_evidence,
+            "timeline": _timeline(
+                "anchor_topology",
+                "ok",
+                f"NetBox 先行锚定：ip={anchor.get('device_ip') or 'unknown'} · vendor={vendor} · Tier-3={ref_loaded or '无'}",
+                {"anchor": anchor},
+            ),
+        }
+
+    async def _gather_signals_parallel(state: IncidentState) -> dict[str, Any]:
+        """Step 2 (Parallel): query Zabbix 7.0 & ELK 7.x concurrently using exact NetBox-anchored IP and ±15m window."""
+        device = state.get("device_name") or "edge-gw-sh-01"
+        target = state.get("target") or "10.255.1.2"
+        scenario = state.get("scenario") or "bgp_flap"
+        anchor = state.get("anchored_topology") or {}
+        anchored_ip = str(anchor.get("device_ip") or "")
+        allowed_ro = set((state.get("effective_allowed_tools") or {}).get("read_only") or [])
+
+        if state.get("simulation"):
+            _, sim_ev = _sim_context(scenario, device, target)
+            evidence = [e for e in sim_ev if e["source"] != "netbox"]
+        else:
+            zbx_task = active_hub.invoke(
+                "zabbix_problem_get",
+                {"host": device, "ip": anchored_ip},
+                allowed_tools=allowed_ro or None,
+                correlation_id=state.get("thread_id") or "",
+            )
+            elk_task = active_hub.elastic.search_anchored_window(
+                device_ip=anchored_ip,
+                hostname=device,
+                keywords=[state.get("signal_family") or ""],
+                minutes=15,
+            )
+            zbx_res, elk_res = await asyncio.gather(zbx_task, elk_task)
+            ts = _now_iso()
+            evidence = [
+                {
+                    "id": f"ev-{res.server_id}-{uuid.uuid4().hex[:5]}",
+                    "source": res.server_id,
+                    "tool_name": res.tool_name,
+                    "summary": res.summary,
+                    "collected_at": ts,
+                    "direct_device": False,
+                    "deep_link": res.deep_link,
+                    "data": {"status": res.status, "error_hint": res.error_hint, "window_minutes": 15},
+                }
+                for res in (zbx_res, elk_res)
+            ]
+
+        return {
             "evidence": evidence,
             "timeline": _timeline(
-                "gather_context",
+                "gather_signals_parallel",
                 "ok",
-                f"并发汇聚 {len(evidence)} 条精炼证据；Tier-3 厂商参考={ref_loaded or '无'}",
-                {"sources": [e.get("source") for e in evidence]},
+                f"并发采集 Zabbix 7.0 / ELK 7.x（±15m 锚定窗口，ip={anchored_ip or device}），新增 {len(evidence)} 条证据",
+                {"sources": [e.get("source") for e in evidence], "anchored_ip": anchored_ip},
             ),
         }
 
@@ -460,6 +581,20 @@ def build_incident_graph(
         ev_ids = [str(e.get("id")) for e in evidence if e.get("id")]
         scenario = state.get("scenario") or "bgp_flap"
         pending_probes: list[dict[str, Any]] = []
+
+        # Retrieve scoped historical MemoryEntry items on Round 1 (zero cross-site leak).
+        memory_hits = list(state.get("memory_hits") or [])
+        if round_no == 1 and ticket_db_factory is not None:
+            mdb = ticket_db_factory()
+            try:
+                memory_hits = retrieve_scoped_memories(
+                    mdb,
+                    site_id=state.get("site_id") or "",
+                    signal_family=state.get("signal_family") or "",
+                    limit=3,
+                )
+            finally:
+                mdb.close()
 
         if state.get("simulation"):
             started = time.monotonic()
@@ -541,14 +676,15 @@ def build_incident_graph(
             "diagnostic_rounds": round_no,
             "llm_calls": llm_calls,
             "hypotheses": hypotheses,
+            "memory_hits": memory_hits,
             "pending_probe_requests": pending_probes,
             "token_usage": usage,
             "timeline": _timeline(
                 "diagnose_round",
                 "ok",
-                f"第 {round_no} 轮推理完成，产出 {len(hypotheses)} 条假设"
+                f"第 {round_no} 轮推理完成（命中历史记忆 {len(memory_hits)} 条），产出 {len(hypotheses)} 条假设"
                 + (f"，请求补采 {pending_probes[0]['probe_id']}" if pending_probes else "，准备进入反证 Critic"),
-                {"round": round_no, "has_probe": has_probe, "pending_probes": len(pending_probes)},
+                {"round": round_no, "has_probe": has_probe, "pending_probes": len(pending_probes), "memory_hits": len(memory_hits)},
             ),
         }
 
@@ -742,17 +878,25 @@ def build_incident_graph(
             if any(bad in desc for bad in _FORBIDDEN_ACTION_KEYWORDS):
                 safe = False
                 notes.append(f"动作 {act.get('action_id')} 命中高危禁令")
+        batfish_result = BatfishValidationGate().validate_candidate(
+            plan_hash=str(plan.get("plan_hash") or ""),
+            target_device=str(state.get("device_name") or ""),
+        )
+        if not batfish_result.get("passed", True):
+            safe = False
+            notes.append(f"Batfish 变更前仿真未通过：{batfish_result.get('status')}")
         if settings.automation_observe_only:
             notes.append("当前为 OBSERVE_ONLY 模式：批准后仍默认执行 Dry-run 预演，不对设备下发写变更")
         plan["safety_passed"] = safe
         plan["safety_notes"] = notes
         return {
             "remediation_plan": plan,
+            "batfish_check": batfish_result,
             "timeline": _timeline(
                 "safety_critic",
                 "ok" if safe else "blocked",
-                "安全门禁校验通过" if safe else f"安全门禁阻断：{'; '.join(notes)}",
-                {"notes": notes},
+                f"安全门禁校验通过（Batfish={batfish_result.get('status')}）" if safe else f"安全门禁阻断：{'; '.join(notes)}",
+                {"notes": notes, "batfish": batfish_result},
             ),
         }
 
@@ -823,6 +967,7 @@ def build_incident_graph(
             f"证据数：{len(state.get('evidence') or [])}\n"
             f"预演状态：{(state.get('execution_result') or {}).get('dry_run', True)}"
         )
+        memory_saved = None
         db = ticket_db_factory() if ticket_db_factory else None
         try:
             ticket = builtin_ticket_adapter.create_or_update(
@@ -839,8 +984,20 @@ def build_incident_graph(
                     "plan_hash": (state.get("remediation_plan") or {}).get("plan_hash"),
                 },
             )
+            memory_saved = record_outcome_memory(
+                db,
+                thread_id=state.get("thread_id") or "unknown",
+                title=str(top_hyp.get("title") or state.get("title") or "v2 outcome"),
+                summary=summary,
+                site_id=state.get("site_id") or "default",
+                signal_family=state.get("signal_family") or "generic",
+                device_name=state.get("device_name") or "unknown",
+                skill_name=(state.get("active_skills") or [{}])[0].get("name") if state.get("active_skills") else None,
+                confidence=float(top_hyp.get("confidence") or 0.8),
+                success_score=1.0,
+            )
         except Exception as exc:
-            ticket = {"ticket_code": f"TKT-V2-MEM", "status": "open", "persisted": False, "error": str(exc)[:120]}
+            ticket = {"ticket_code": "TKT-V2-MEM", "status": "open", "persisted": False, "error": str(exc)[:120]}
         finally:
             if db is not None:
                 db.close()
@@ -851,7 +1008,7 @@ def build_incident_graph(
             "timeline": _timeline(
                 "sync_ticket_and_memory",
                 "ok",
-                f"已同步内置工单 {ticket.get('ticket_code')}（持久化={ticket.get('persisted')}）",
+                f"已同步内置工单 {ticket.get('ticket_code')}（持久化={ticket.get('persisted')}，记忆写入={bool(memory_saved)}）",
             ),
         }
 
@@ -872,7 +1029,8 @@ def build_incident_graph(
     graph = StateGraph(IncidentState)
     graph.add_node("intake_normalize", _intake_normalize)
     graph.add_node("skill_select", _skill_select)
-    graph.add_node("gather_context", _gather_context)
+    graph.add_node("anchor_topology", _anchor_topology)
+    graph.add_node("gather_signals_parallel", _gather_signals_parallel)
     graph.add_node("diagnose_round", _diagnose_round)
     graph.add_node("run_readonly_probes", _run_readonly_probes)
     graph.add_node("diagnostic_critic", _diagnostic_critic)
@@ -885,8 +1043,9 @@ def build_incident_graph(
 
     graph.add_edge(START, "intake_normalize")
     graph.add_conditional_edges("intake_normalize", _route_after_intake, {"skill_select": "skill_select", "escalate_human": "escalate_human"})
-    graph.add_edge("skill_select", "gather_context")
-    graph.add_edge("gather_context", "diagnose_round")
+    graph.add_edge("skill_select", "anchor_topology")
+    graph.add_edge("anchor_topology", "gather_signals_parallel")
+    graph.add_edge("gather_signals_parallel", "diagnose_round")
     graph.add_conditional_edges(
         "diagnose_round",
         _route_after_diagnose,

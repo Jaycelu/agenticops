@@ -77,6 +77,7 @@
             <option value="crc_errors">接口 CRC 误码与光衰</option>
             <option value="high_cpu">控制面 CPU 周期尖峰</option>
             <option value="link_down">主链路中断影响面收敛</option>
+            <option value="ip_mac_port_trace">未知 IP 定位与端口溯源（L1 只读）</option>
           </select>
           <label class="field-label" for="sim-kind">信号来源</label>
           <select id="sim-kind" v-model="simKind" class="app-select">
@@ -134,6 +135,12 @@
               · 轮次 {{ selectedIncident.state.diagnostic_rounds || 0 }}/{{ selectedIncident.state.max_rounds || 2 }}
               · LLM {{ selectedIncident.state.llm_calls || 0 }}/{{ selectedIncident.state.max_llm_calls || 6 }}
               · 采证 {{ selectedIncident.state.probe_calls || 0 }}/{{ selectedIncident.state.max_probe_calls || 4 }}
+            </p>
+            <p v-if="selectedIncident.state.anchored_topology" class="app-muted app-mono meta-wrap" style="margin-top: 4px">
+              拓扑锚点：ip={{ selectedIncident.state.anchored_topology.device_ip || '-' }}
+              · 对端={{ selectedIncident.state.anchored_topology.peer_device || selectedIncident.state.anchored_topology.peer_ip || '-' }}
+              · 接口={{ selectedIncident.state.anchored_topology.interface || '-' }}
+              · 历史记忆={{ selectedIncident.state.memory_hits?.length || 0 }} 条
             </p>
           </div>
 
@@ -238,6 +245,16 @@
           </section>
 
           <!-- Timeline -->
+          <section class="block">
+            <h3>Shadow Mode 盲评标注（阶段 2 → 3 准入指标）</h3>
+            <div class="app-actions" style="flex-wrap: wrap">
+              <button type="button" class="app-button app-button-secondary" @click="submitReview('accurate')">根因准确</button>
+              <button type="button" class="app-button app-button-secondary" @click="submitReview('partial')">部分准确</button>
+              <button type="button" class="app-button app-button-secondary" @click="submitReview('wrong')">误判</button>
+              <button type="button" class="app-button app-button-danger" @click="submitReview('wrong_topology')">拓扑引用错误</button>
+            </div>
+          </section>
+
           <section class="block">
             <h3>状态机时间线</h3>
             <ol class="timeline-list">
@@ -345,6 +362,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import axios from 'axios'
 import { useAuthStore } from '@/stores/auth'
 import {
@@ -356,6 +374,7 @@ import {
 } from '@/api/v2'
 
 const auth = useAuthStore()
+const route = useRoute()
 const activeTab = ref<'canvas' | 'skills' | 'mcp'>('canvas')
 const overview = ref<V2Overview | null>(null)
 const incidents = ref<V2Incident[]>([])
@@ -532,6 +551,19 @@ async function runProactive() {
   }
 }
 
+async function submitReview(verdict: 'accurate' | 'partial' | 'wrong' | 'wrong_topology') {
+  if (!selectedIncident.value) return
+  try {
+    const res = await v2Api.reviewIncident(selectedIncident.value.thread_id, verdict)
+    showBanner(
+      'success',
+      `盲评已记录（Top-3 准确率 ${res.summary.top3_accuracy_pct}%，拓扑误引 ${res.summary.wrong_topology_count} 次）。`
+    )
+  } catch (err) {
+    showBanner('error', `盲评保存失败：${extractError(err)}`)
+  }
+}
+
 async function probeMcp() {
   busy.probeMcp = true
   try {
@@ -545,7 +577,13 @@ async function probeMcp() {
   }
 }
 
-onMounted(refreshAll)
+onMounted(() => {
+  const qs = String(route.query.scenario || '')
+  if (['bgp_flap', 'crc_errors', 'high_cpu', 'link_down', 'ip_mac_port_trace'].includes(qs)) {
+    simScenario.value = qs
+  }
+  refreshAll()
+})
 </script>
 
 <style scoped>

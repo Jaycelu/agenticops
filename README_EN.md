@@ -2,7 +2,7 @@
 
 > Network operations system for NetBox, ELK, Zabbix, multi-agent analysis, execution workflows, and operational memory.
 
-Current release: **v0.2.2**
+Current release: **v0.4.0**
 
 [简体中文 README](./README.md)
 

@@ -108,6 +108,9 @@ class IncidentState(TypedDict, total=False):
     active_skills: list[dict[str, Any]]
     skill_body_excerpt: str
     vendor_reference_loaded: str | None
+    anchored_topology: dict[str, Any] | None
+    memory_hits: list[dict[str, Any]]
+    batfish_check: dict[str, Any] | None
     effective_allowed_tools: dict[str, list[str]]
     evidence: Annotated[list[dict[str, Any]], append_unique_by_id]
     hypotheses: list[dict[str, Any]]

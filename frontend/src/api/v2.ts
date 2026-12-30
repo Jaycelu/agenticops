@@ -43,6 +43,9 @@ export interface V2Incident {
     initiator_name?: string
     active_skills?: Array<{ name: string; score: number; autonomy_cap: string; reasons: string[] }>
     vendor_reference_loaded?: string | null
+    anchored_topology?: Record<string, unknown> | null
+    memory_hits?: Array<Record<string, unknown>>
+    batfish_check?: Record<string, unknown> | null
     effective_allowed_tools?: { read_only: string[]; guarded_write: string[] }
     evidence?: Array<{
       id: string
@@ -257,5 +260,32 @@ export const v2Api = {
   async auditEvents(limit = 40): Promise<AuditEventItem[]> {
     const { data } = await axios.get<{ events: AuditEventItem[] }>('/api/v2/audit/events', { params: { limit } })
     return data.events
+  },
+  async reconcileCheck(use_sample = true) {
+    const { data } = await axios.post('/api/v2/reconcile/check', { use_sample })
+    return data as {
+      total_netbox_devices: number
+      matched_all_3_count: number
+      match_rate_pct: number
+      min_match_pct: number
+      gate_passed: boolean
+      missing_in_zabbix: string[]
+      missing_in_elk: string[]
+      orphan_zabbix: Array<{ raw_name: string; ip: string }>
+      alias_suggestions: Record<string, string>
+      versions_target: { zabbix: string; netbox: string; elk: string }
+    }
+  },
+  async reviewIncident(thread_id: string, verdict: 'accurate' | 'partial' | 'wrong' | 'wrong_topology', notes = '') {
+    const { data } = await axios.post(`/api/v2/incidents/${encodeURIComponent(thread_id)}/review`, { verdict, notes })
+    return data as { review: Record<string, unknown>; summary: { total_reviews: number; top1_accuracy_pct: number; top3_accuracy_pct: number; wrong_topology_count: number; target_top3_pct: number; stage3_gate_passed: boolean } }
+  },
+  async reviewsSummary() {
+    const { data } = await axios.get('/api/v2/reviews/summary')
+    return data as { total_reviews: number; top1_accuracy_pct: number; top3_accuracy_pct: number; wrong_topology_count: number; target_top3_pct: number; sample_maturity_met: boolean; stage3_gate_passed: boolean }
+  },
+  async executionAdapters() {
+    const { data } = await axios.get('/api/v2/execution/adapters')
+    return data as { executors: Array<Record<string, unknown>>; batfish_gate: Record<string, unknown> }
   }
 }

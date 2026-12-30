@@ -75,7 +75,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="NetOps AI Platform",
     description="AI-driven Network Operations Platform",
-    version="0.2.2",
+    version="0.4.0",
     lifespan=lifespan
 )
 
@@ -127,7 +127,7 @@ app.include_router(v2_router)
 
 @app.get("/")
 async def root():
-    return {"message": "NetOps AI Platform API", "version": "0.2.2"}
+    return {"message": "NetOps AI Platform API", "version": "0.4.0"}
 
 
 @app.get("/health/live")

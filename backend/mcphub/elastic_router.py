@@ -386,6 +386,42 @@ class ElasticMCPRouter:
             )
         return await self._call_compat_dsl(idx, dsl, deep_link=deep_link, started=started, tool_name="elk_aggregate_logs")
 
+    async def search_anchored_window(
+        self,
+        *,
+        device_ip: str = "",
+        hostname: str = "",
+        keywords: list[str] | None = None,
+        index: str = "logs-*",
+        minutes: int = 15,
+        size: int = 50,
+    ) -> MCPToolResult:
+        """ELK 7.x-first anchored log search using NetBox-resolved IP/hostname within a ±window."""
+        parts: list[str] = []
+        id_clauses: list[str] = []
+        if device_ip.strip():
+            safe_ip = re.sub(r"[^0-9A-Fa-f:.]", "", device_ip.strip())
+            if safe_ip:
+                id_clauses.append(f'(host.ip:"{safe_ip}" OR source.address:"{safe_ip}")')
+        if hostname.strip():
+            safe_host = re.sub(r"[^A-Za-z0-9._\-]", "", hostname.strip())
+            if safe_host:
+                id_clauses.append(f'host.name:"{safe_host}"')
+        if id_clauses:
+            parts.append("(" + " OR ".join(id_clauses) + ")")
+        if keywords:
+            safe_kws = [re.sub(r"[^A-Za-z0-9_%\-]", "", k) for k in keywords if k and k.strip()]
+            safe_kws = [k for k in safe_kws if k][:6]
+            if safe_kws:
+                parts.append("(" + " OR ".join(safe_kws) + ")")
+        query_text = " AND ".join(parts) if parts else "*"
+        return await self.search_logs(
+            index=index,
+            query_text=query_text,
+            minutes=max(1, min(int(minutes), 1440)),
+            size=max(1, min(int(size), _MAX_ROWS)),
+        )
+
     async def _call_native_agent_builder(
         self,
         remote_tool: str,

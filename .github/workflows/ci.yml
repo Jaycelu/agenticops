@@ -1,11 +1,8 @@
 name: CI
 
+# Manual-only by repo preference: push/merge does not trigger GitHub Actions builds.
 on:
-  pull_request:
-  push:
-    branches:
-      - main
-      - "codex/**"
+  workflow_dispatch:
 
 permissions:
   contents: read

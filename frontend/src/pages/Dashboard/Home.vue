@@ -15,6 +15,17 @@
         </div>
       </header>
 
+      <form class="app-panel copilot-bar" @submit.prevent="launchCopilot">
+        <input
+          v-model.trim="copilotQuery"
+          type="text"
+          class="app-input"
+          placeholder="L1 只读副驾：输入未知 IP、告警关键词或设备名（例如 10.10.20.88 端口溯源）"
+          aria-label="L1 只读副驾查询"
+        />
+        <button type="submit" class="app-button app-button-primary">前往溯源</button>
+      </form>
+
       <section class="stats-grid app-panel" aria-label="关键运营指标">
         <article class="metric-card">
           <span class="metric-label app-kpi-label">统一事件</span>
@@ -300,6 +311,22 @@ import { formatPhase, formatStatus } from '@/utils/statusLabels'
 interface TrendSeries { label: string; color: string; values: number[] }
 
 const router = useRouter()
+const copilotQuery = ref('')
+
+function launchCopilot() {
+  const q = copilotQuery.value.trim()
+  const lower = q.toLowerCase()
+  const scenario = lower.includes('bgp')
+    ? 'bgp_flap'
+    : lower.includes('crc') || lower.includes('光')
+    ? 'crc_errors'
+    : lower.includes('cpu')
+    ? 'high_cpu'
+    : lower.includes('down') || lower.includes('断')
+    ? 'link_down'
+    : 'ip_mac_port_trace'
+  router.push({ path: '/v2', query: { scenario, ...(q ? { q } : {}) } })
+}
 const loading = ref(false)
 const message = ref('')
 const updatedAt = ref<string | null>(null)
@@ -516,6 +543,17 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.copilot-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+}
+
+.copilot-bar .app-input {
+  flex: 1 1 auto;
 }
 
 .hero-card {

@@ -124,11 +124,16 @@ class Settings(BaseSettings):
     elk_mcp_mode: str = "auto"  # auto | native_agent_builder | compat_fastmcp
     elk_kibana_url: str = ""
     elk_api_key: str = ""
-    elk_version_hint: str = ""  # optional: e.g. "7.17", "8.15", "9.3"
+    elk_version_hint: str = "7.17"  # field default: 7.x uses dsl_7x compat; set 8.x/9.3+ to switch
     netbox_mcp_url: str = ""
+    netbox_version_hint: str = "4.4.7"
     netbox_branching_enabled: bool = False
     zabbix_mcp_url: str = ""
     zabbix_api_token: str = ""
+    zabbix_version_hint: str = "7.0"
+    zabbix_mcp_profile: str = "mhajder_ro"  # mpeirone_3tool | mhajder_ro | generic
+    zabbix_mcp_read_only: bool = True
+    zabbix_mcp_rpm_limit: int = 60
     skills_dir: str = ""  # defaults to repo_root/skills when empty
     v2_global_agent_paused: bool = False
     v2_paused_site_ids: str = ""
@@ -136,6 +141,14 @@ class Settings(BaseSettings):
     v2_max_llm_calls: int = 6
     v2_max_probe_calls: int = 4
     v2_proactive_enabled: bool = True
+    v2_coalesce_window_seconds: int = 30
+    v2_reconcile_min_match_pct: float = 95.0
+
+    # Iteration C (v0.4.0): deterministic execution ports & pre-change validation
+    ansible_enabled: bool = False
+    ansible_playbook_dir: str = ""
+    nornir_enabled: bool = False
+    batfish_url: str = ""
 
     # Phase 3: IM approval adapters (HMAC-signed callbacks + one-time tokens)
     wecom_approval_secret: str = ""
