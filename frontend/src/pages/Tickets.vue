@@ -11,10 +11,10 @@
       <div class="filter-section">
         <select v-model="statusFilter" class="filter-input app-select" @change="loadTickets">
           <option value="">全部状态</option>
-          <option value="open">open</option>
-          <option value="in_progress">in_progress</option>
-          <option value="resolved">resolved</option>
-          <option value="closed">closed</option>
+          <option value="open">待处理</option>
+          <option value="in_progress">处理中</option>
+          <option value="resolved">已解决</option>
+          <option value="closed">已关闭</option>
         </select>
       </div>
 
@@ -24,7 +24,7 @@
         <div v-for="item in tickets" :key="item.ticket_code" class="ticket-card app-panel">
           <div class="card-head">
             <strong>{{ item.ticket_code }}</strong>
-            <span class="status app-badge">{{ item.status }}</span>
+            <span class="status app-badge">{{ ticketStatusLabel(item.status) }}</span>
           </div>
           <div class="card-body">
             <div class="title">{{ item.title }}</div>
@@ -33,10 +33,10 @@
           </div>
           <div class="card-actions">
             <select v-model="statusMap[item.ticket_code]" class="status-select app-select">
-              <option value="open">open</option>
-              <option value="in_progress">in_progress</option>
-              <option value="resolved">resolved</option>
-              <option value="closed">closed</option>
+              <option value="open">待处理</option>
+              <option value="in_progress">处理中</option>
+              <option value="resolved">已解决</option>
+              <option value="closed">已关闭</option>
             </select>
             <button class="app-button app-button-primary" @click="updateStatus(item.ticket_code)">更新状态</button>
           </div>
@@ -60,6 +60,10 @@ const message = ref('')
 function formatTime(value?: string): string {
   if (!value) return '-'
   return new Date(value).toLocaleString('zh-CN')
+}
+
+function ticketStatusLabel(value: string): string {
+  return ({ open: '待处理', in_progress: '处理中', resolved: '已解决', closed: '已关闭' } as Record<string, string>)[value] || value
 }
 
 async function loadTickets() {
@@ -102,8 +106,7 @@ onMounted(async () => {
 
 <style scoped>
 .page-content {
-  max-width: 1200px;
-  margin: 0 auto;
+  width: 100%;
 }
 
 .filter-section {
@@ -123,12 +126,14 @@ onMounted(async () => {
 .card-head {
   display: flex;
   justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
   margin-bottom: 8px;
 }
 
 .status {
-  background: rgba(59, 130, 246, 0.12);
-  color: #0f5ae0;
+  background: var(--app-primary-soft);
+  color: var(--app-primary-text);
 }
 
 .title {
@@ -137,14 +142,22 @@ onMounted(async () => {
 
 .meta {
   margin-top: 4px;
-  color: #5e738f;
+  color: var(--app-text-muted);
   font-size: 12px;
 }
 
 .card-actions {
   margin-top: 10px;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+}
+
+@media (max-width: 720px) {
+  .status-select {
+    min-width: 0;
+    width: 100%;
+  }
 }
 </style>

@@ -12,7 +12,7 @@ NetBox / ELK / Zabbix AgenticOps 运维系统
   <img src="https://img.shields.io/badge/Vue-3-42b883?logo=vue.js&logoColor=white" alt="Vue 3">
   <img src="https://img.shields.io/badge/FastAPI-0.104-009688?logo=fastapi&logoColor=white" alt="FastAPI">
   <img src="https://img.shields.io/badge/PostgreSQL-14%2B-336791?logo=postgresql&logoColor=white" alt="PostgreSQL">
-  <img src="https://img.shields.io/badge/Release-v0.2.1-blue" alt="Release">
+  <img src="https://img.shields.io/badge/Release-v0.2.2-blue" alt="Release">
   <img src="https://img.shields.io/github/stars/Jaycelu/agenticops?style=social" alt="GitHub stars">
 </p>
 
@@ -47,6 +47,18 @@ AgenticOps 是面向网络运维场景的事件治理与执行闭环系统。系
 “可部署”不等于“已经生产认证”。首次上线必须保持 `AUTOMATION_OBSERVE_ONLY=true`，完成真实 SSO、设备、ELK、Zabbix、Webhook 联调以及至少 14 天 Shadow Mode 后，才能逐项开放设备变更能力。
 
 当前 Case 诊断采用持久化异步 Graph：Supervisor 根据证据和预算动态创建任务，Evidence Request 经 Tool Registry、PolicyGuard 和 Probe Gateway 自动闭环，独立 Critic 负责反证，Worker 具备租约心跳续期和过期恢复能力。安全审查后仍在 Observe-only 停止，不会自动执行设备变更。详见 [多智能体诊断架构](./docs/MULTI_AGENT_DIAGNOSTIC_ARCHITECTURE.md) 与 [0011 迁移/回滚说明](./docs/MIGRATION_0011_MULTI_AGENT_GRAPH.md)。
+
+### v0.2.2 重点变化
+
+详见完整变更日志 [CHANGELOG.md](./CHANGELOG.md)。
+
+- **LangGraph 持久化编排内核（`backend/v2_graph/`）**：引入 `LangGraph` + `AsyncPostgresSaver`（复用现有 PostgreSQL 16，零新增中间件），支持 `interrupt()` / `Command(resume=...)` 人工中断恢复、多轮采证防覆盖 reducer、确定性 `diagnostic_critic` / `safety_critic` 与 Windows `SelectorEventLoop` 兼容执行器。
+- **统一 MCP 工具网关与 Elastic 双模式（`backend/mcphub/`）**：同时兼容 Elastic 9.2/9.3+ 原生 Kibana Agent Builder MCP 与 ELK 7.x/8.x 只读过渡模式（强制时间窗与 `LIMIT <= 200`、阻断写关键字）；接入 NetBox / Zabbix MCP 客户端与 `ProbeGateway` 只读 `MCPServer` 包装（通过 `backend/mcp/__init__.py` `__path__` 桥接实现无损共存）。
+- **Git 版本化 `SKILL.md` 渐进式披露（`skills/` + `backend/skills_engine/`）**：新增 BGP 震荡、接口 CRC/光衰、控制面 CPU、链路中断影响面 4 套剧本与厂商参考文档；支持 Tier-1/2/3 按需加载、防路径穿越、`allowed_tools` 交集及自治度钳制。
+- **主动预警与多厂商解析**：新增 `backend/proactive/`（CRC 斜率、光衰趋势、BGP 抖动、NetBox 意图漂移 4 条零 LLM 规则 + PG16 24h 去重）与 `backend/probes/parser.py`（华为/H3C/Cisco/Junos 结构化解析，修复 Cisco `32 CRC` 格式）。
+- **PG16 持久化控制面 + IM 签名审批 + ITSM + 基准评测**：Kill Switch 与 L0–L5 自治度复用 `AutomationSetting` 落库（`OBSERVE_ONLY` 硬钳制 `L1`）；新增企微/钉钉/飞书 HMAC-SHA256 + 300s 时间窗 + 一次性哈希令牌防重放 + SoD 审批回调；接入 Jira / ServiceNow 适配器与 NetBox Branching 门禁；内置离线 Eval Suite（`POST /api/v2/eval/run`）。
+- **前端 14 页 → 5 页 AI Canvas 收敛 & 统一 UI 体系**：主导航收敛为「值班驾驶舱 / Incident 调查画布 / 审批与工单 / Skills & 策略 / 系统与审计」，下线并删除冗余观测页 `Assets.vue` / `Logs.vue` / `Zabbix.vue` 及对应死 API 文件（原路径重定向至 MCP 深链页）；全站统一 `--app-*` 语义 token、修复浅色模式侧边栏硬编码暗色问题、补齐中文状态与移动端无滚动条体验。
+- **安全加固与代码清理**：完成 `auth`（登录绑定 Cookie 与滑窗限流）、`policies`（fail-closed 与空目标熔断）、`probes`（HostKey Pinning、脱敏正则修正、隔离事务）、`webhooks`（64 KiB 流式上限）、`approvals`（SoD 自审批拦截）加固；删除旧版 `backend/api/compat.py`、`backend/compat/*`、`backend/services/automation_orchestrator.py`；修复 `dry_run` 预览响应缺少 `status` 的 500 缺陷。
 
 ### v0.2.1 重点变化
 

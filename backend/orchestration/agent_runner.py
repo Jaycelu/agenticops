@@ -24,7 +24,7 @@ class AgentRunner:
         if graph_run_id:
             agent_budget_service.consume(db, graph_run_id, "agent_runs")
             agent_type_value = agent.agent_type.value if hasattr(agent.agent_type, "value") else str(agent.agent_type)
-            if agent_type_value == "insight_analysis":
+            if agent_type_value == "insight_analysis" and getattr(agent, "uses_llm", True):
                 agent_budget_service.consume(db, graph_run_id, "llm_calls")
         started_at = datetime.utcnow()
         claim_meta = {"insight_round": context.insight_round, "harness_trace": list(context.harness_trace)}

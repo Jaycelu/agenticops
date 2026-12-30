@@ -115,7 +115,7 @@ class LLMClient:
 
         for attempt in range(max_retries + 1):
             try:
-                print(f"[DEBUG] LLM API call attempt {attempt + 1}/{max_retries + 1}, timeout={timeout}s")
+                logger.debug(f"LLM API call attempt {attempt + 1}/{max_retries + 1}, timeout={timeout}s")
                 # 使用asyncio.wait_for替代asyncio.timeout（兼容Python 3.10）
                 response = await asyncio.wait_for(
                     self._get_client().chat.completions.create(
@@ -126,7 +126,15 @@ class LLMClient:
                     ),
                     timeout=timeout
                 )
-                print(f"[DEBUG] LLM API call succeeded")
+                usage = getattr(response, "usage", None)
+                if usage is not None:
+                    logger.info(
+                        "llm_json_call_completed model=%s prompt_tokens=%s completion_tokens=%s total_tokens=%s",
+                        self.model,
+                        getattr(usage, "prompt_tokens", None),
+                        getattr(usage, "completion_tokens", None),
+                        getattr(usage, "total_tokens", None),
+                    )
                 import json
                 return json.loads(response.choices[0].message.content)
 

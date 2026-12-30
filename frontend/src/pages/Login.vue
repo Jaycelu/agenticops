@@ -147,14 +147,14 @@ select {
   min-height: 44px;
   padding: 9px 12px;
   color: var(--app-text);
-  background: #fff;
+  background: var(--app-surface);
   border: 1px solid var(--app-border-strong);
   border-radius: var(--app-radius-sm);
 }
 
 input:focus,
 select:focus {
-  outline: none;
+  outline: 2px solid transparent;
   border-color: var(--app-primary);
   box-shadow: var(--app-focus);
 }
@@ -162,7 +162,7 @@ select:focus {
 button {
   min-height: 44px;
   padding: 10px 12px;
-  color: #fff;
+  color: var(--app-on-primary);
   background: var(--app-primary);
   border: 1px solid var(--app-primary);
   border-radius: var(--app-radius-sm);
@@ -174,9 +174,9 @@ button {
 button:hover:not(:disabled) { background: var(--app-primary-strong); border-color: var(--app-primary-strong); }
 button:disabled { opacity: .52; cursor: not-allowed; }
 .sso-list { display: grid; gap: 9px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--app-border); }
-.sso-button { color: #234aa9; background: var(--app-primary-soft); border-color: #d7e1ff; }
-.sso-button:hover:not(:disabled) { background: #dce6ff; border-color: #c5d3fb; }
-.login-error { padding: 10px 12px; margin-bottom: 14px; color: #a62828; background: var(--app-danger-soft); border: 1px solid #f0cccc; border-radius: var(--app-radius-sm); }
+.sso-button { color: var(--app-primary-text); background: var(--app-primary-soft); border-color: var(--app-primary-border); }
+.sso-button:hover:not(:disabled) { filter: brightness(0.96); }
+.login-error { padding: 10px 12px; margin-bottom: 14px; color: var(--app-danger-text); background: var(--app-danger-soft); border: 1px solid var(--app-danger-border); border-radius: var(--app-radius-sm); }
 .login-empty { color: var(--app-text-muted); text-align: center; }
 
 @media (max-width: 480px) {

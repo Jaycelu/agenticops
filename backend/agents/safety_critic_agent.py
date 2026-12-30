@@ -44,7 +44,7 @@ def _finding(rule_code: str, severity: str, message: str, detail: Optional[Dict[
 
 
 def _find_claim(prior_claims: List[Dict[str, Any]], claim_type: str) -> Optional[Dict[str, Any]]:
-    return next((item for item in prior_claims if item.get("claim_type") == claim_type), None)
+    return next((item for item in reversed(prior_claims) if item.get("claim_type") == claim_type), None)
 
 
 class SafetyCriticAgent(BaseOpsAgent):

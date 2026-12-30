@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Callable
 
 from sqlalchemy.orm import Session
@@ -68,8 +69,8 @@ class ContextCollector:
                 runtime["topology"] = topology_result.get("data") or {}
             effective_credential_id = credential_id or ssh_adapter.resolve_credential_id(db, case.netbox_device_id)
             if effective_credential_id:
-                result = probe_gateway.run(
-                    db,
+                result = await asyncio.to_thread(
+                    probe_gateway.run_isolated,
                     ProbeRequest(
                         probe_id="network.system_status",
                         netbox_device_id=case.netbox_device_id,

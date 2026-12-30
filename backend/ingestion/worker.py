@@ -117,16 +117,19 @@ class IngestionWorker:
 
     _SEVERITY_RANK = {"critical": 5, "major": 4, "minor": 3, "warning": 2, "info": 1}
 
-    async def _maybe_auto_trigger(self, db: Session, case: CaseRecord) -> None:
+    async def _maybe_auto_trigger(self, db: Session, case: CaseRecord, *, severity: str | None = None) -> None:
         if not settings.agent_auto_trigger_enabled:
             return
-        threshold = self._SEVERITY_RANK.get(settings.agent_auto_trigger_min_severity.lower(), 4)
-        if self._SEVERITY_RANK.get(str(case.severity or "").lower(), 0) < threshold:
-            return
-        whitelist = [item.strip() for item in settings.agent_auto_trigger_sites.split(",") if item.strip()]
-        if whitelist and str(case.site_id) not in whitelist:
-            return
         try:
+            threshold = self._SEVERITY_RANK.get(settings.agent_auto_trigger_min_severity.lower(), 4)
+            effective_severity = severity
+            if effective_severity is None and case.source_event is not None:
+                effective_severity = case.source_event.severity
+            if self._SEVERITY_RANK.get(str(effective_severity or "").lower(), 0) < threshold:
+                return
+            whitelist = [item.strip() for item in settings.agent_auto_trigger_sites.split(",") if item.strip()]
+            if whitelist and str(case.site_id) not in whitelist:
+                return
             await case_orchestrator.run_case_pipeline(
                 db,
                 case_id=case.id,
@@ -174,7 +177,7 @@ class IngestionWorker:
             bucket.emitted_case_id = case.id
             bucket.emitted_at = datetime.now(timezone.utc)
             db.commit()
-            await self._maybe_auto_trigger(db, case)
+            await self._maybe_auto_trigger(db, case, severity=bucket.severity)
             return True
         finally:
             db.close()

@@ -82,11 +82,12 @@ onMounted(load)
 .webhook-page { display: grid; gap: 16px; }
 .app-page-header,.endpoint-card,.delivery-card,.section-head,.actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .form-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
-label { display: grid; gap: 6px; color: #475569; font-size: 13px; font-weight: 700; }
-input,select { border: 1px solid #cbd5e1; border-radius: 9px; padding: 9px 10px; background: white; }
+label { display: grid; gap: 6px; color: var(--app-text-soft); font-size: 13px; font-weight: 700; }
+input,select { min-height: 32px; border: 1px solid var(--app-border-strong); border-radius: var(--app-radius-sm); padding: 6px 10px; background: var(--app-surface); color: var(--app-text); }
 .checkbox { display: flex; margin: 12px 0; }
 .card-list { display: grid; gap: 10px; margin-top: 12px; }
-.endpoint-card p,.delivery-card p { margin: 5px 0; color: #475569; overflow-wrap: anywhere; }
-small { color: #64748b; }
+.endpoint-card p,.delivery-card p { margin: 5px 0; color: var(--app-text-soft); overflow-wrap: anywhere; }
+small { color: var(--app-text-muted); }
+@media(max-width:720px){input,select{min-height:44px}}
 @media(max-width:900px){.form-grid{grid-template-columns:1fr}.endpoint-card,.delivery-card{align-items:flex-start;flex-direction:column}}
 </style>

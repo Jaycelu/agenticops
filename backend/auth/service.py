@@ -14,7 +14,7 @@ from auth.crypto import decrypt_json, encrypt_json
 from auth.providers.registry import identity_provider_registry
 from auth.rbac import Role
 from auth.schemas import AuthenticatedIdentity, Principal, SessionCredentials
-from auth.session_service import auth_session_service, secret_digest
+from auth.session_service import auth_session_service, privacy_digest, secret_digest
 from config.settings import settings
 from models.auth import (
     AuthLoginTransaction,
@@ -39,6 +39,7 @@ class LoginResult:
 class RedirectLoginStart:
     redirect_url: str
     state: str
+    browser_binding: str
 
 
 def _utc(value: datetime) -> datetime:
@@ -105,7 +106,7 @@ class AuthenticationService:
                 target_type="identity_provider",
                 target_id=provider.provider_key,
                 source_ip=client_ip,
-                details={"reason": "invalid_credentials", "username_digest": secret_digest(username.strip().lower())},
+                details={"reason": "invalid_credentials", "username_digest": privacy_digest(username.strip().lower())},
             )
             db.commit()
             raise AuthenticationFailed("invalid credentials")
@@ -124,6 +125,7 @@ class AuthenticationService:
         state = secrets.token_urlsafe(32)
         nonce = secrets.token_urlsafe(32)
         code_verifier = secrets.token_urlsafe(64)
+        browser_binding = secrets.token_urlsafe(32)
         adapter = identity_provider_registry.get(provider.provider_type)
         start = await adapter.begin_login(
             provider,
@@ -132,7 +134,12 @@ class AuthenticationService:
             nonce=nonce,
             code_verifier=code_verifier,
         )
-        context = {"state": state, "nonce": nonce, **start.context}
+        context = {
+            "state": state,
+            "nonce": nonce,
+            "browser_binding_digest": secret_digest(browser_binding),
+            **start.context,
+        }
         db.add(
             AuthLoginTransaction(
                 id=secret_digest(state),
@@ -144,7 +151,7 @@ class AuthenticationService:
             )
         )
         db.commit()
-        return RedirectLoginStart(start.redirect_url, state)
+        return RedirectLoginStart(start.redirect_url, state, browser_binding)
 
     async def complete_redirect_login(
         self,
@@ -155,6 +162,7 @@ class AuthenticationService:
         request_data: dict[str, Any],
         client_ip: str | None,
         user_agent: str | None,
+        browser_binding: str | None = None,
     ) -> LoginResult:
         provider = self.get_enabled_provider(db, provider_key)
         state = str(request_data.get("state") or request_data.get("RelayState") or "")
@@ -180,6 +188,11 @@ class AuthenticationService:
         context = decrypt_json(transaction.encrypted_context, purpose="auth-login-transaction")
         if not secrets.compare_digest(str(context.get("state") or ""), state):
             raise AuthenticationFailed("login transaction state mismatch")
+        expected_binding = str(context.get("browser_binding_digest") or "")
+        if expected_binding:
+            actual_binding = secret_digest(browser_binding) if browser_binding else ""
+            if not actual_binding or not secrets.compare_digest(expected_binding, actual_binding):
+                raise AuthenticationFailed("login transaction browser binding mismatch")
         transaction.consumed_at = now
         db.commit()  # Persist one-time consumption before any remote token/assertion processing.
 

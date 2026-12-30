@@ -41,15 +41,15 @@ class RuntimeWorker:
             cycle = {"webhook": 0, "ingestion": 0, "verification": 0, "agent_graph": 0}
             try:
                 for _ in range(20):
-                    if not await asyncio.to_thread(webhook_worker.run_once):
+                    if self.stop_event.is_set() or not await asyncio.to_thread(webhook_worker.run_once):
                         break
                     cycle["webhook"] += 1
-                if await ingestion_worker.run_once():
+                if not self.stop_event.is_set() and await ingestion_worker.run_once():
                     cycle["ingestion"] += 1
-                if await verification_service.run_due_once():
+                if not self.stop_event.is_set() and await verification_service.run_due_once():
                     cycle["verification"] += 1
                 for _ in range(20):
-                    if not await agent_graph_worker.run_once():
+                    if self.stop_event.is_set() or not await agent_graph_worker.run_once():
                         break
                     cycle["agent_graph"] += 1
                 await self._maintenance()
@@ -79,6 +79,9 @@ class RuntimeWorker:
             try:
                 await backfill_memory_embeddings(db, limit=200)
                 db.commit()
+            except Exception:
+                db.rollback()
+                logger.bind(worker_name=self.name).exception("memory_embedding_backfill_failed")
             finally:
                 db.close()
             self.last_embedding = now
@@ -104,7 +107,7 @@ class RuntimeWorker:
             try:
                 loop.add_signal_handler(name, self.stop_event.set)
             except NotImplementedError:
-                pass
+                signal.signal(name, lambda _signum, _frame: loop.call_soon_threadsafe(self.stop_event.set))
 
 
 def main() -> None:

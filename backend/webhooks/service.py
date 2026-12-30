@@ -5,7 +5,12 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from audit.service import REDACTED_KEY_PARTS
 from models.webhook import OutboxEvent, WebhookDelivery, WebhookEndpoint
+from probes.redaction import redact_output
+
+
+_WEBHOOK_REDACTED_KEYS = REDACTED_KEY_PARTS | {"api_key", "apikey", "passwd", "passphrase", "ssh_key", "bearer"}
 
 
 class WebhookService:
@@ -47,14 +52,15 @@ class WebhookService:
 
     def _sanitize(self, payload: dict[str, Any]) -> dict[str, Any]:
         def clean(value: Any, key: str = "") -> Any:
-            if any(item in key.lower() for item in ("password", "secret", "token", "credential", "private_key")):
+            if any(item in key.lower() for item in _WEBHOOK_REDACTED_KEYS):
                 return "<redacted>"
             if isinstance(value, dict):
                 return {str(k)[:120]: clean(v, str(k)) for k, v in list(value.items())[:200]}
             if isinstance(value, list):
                 return [clean(item) for item in value[:200]]
             if isinstance(value, str):
-                return value[:4096]
+                scrubbed, _, _ = redact_output(value, max_bytes=4096)
+                return scrubbed[:4096]
             if value is None or isinstance(value, (bool, int, float)):
                 return value
             return str(value)[:4096]

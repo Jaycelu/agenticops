@@ -19,6 +19,7 @@ const routes: RouteRecordRaw[] = [
     path: '/',
     component: Layout,
     children: [
+      // 5 core AI Canvas pages (PRD v2.0 §5)
       {
         path: '',
         name: 'Dashboard',
@@ -29,14 +30,31 @@ const routes: RouteRecordRaw[] = [
         redirect: '/'
       },
       {
-        path: 'assets',
-        name: 'Assets',
-        component: () => import('@/pages/Assets.vue')
+        path: 'v2',
+        name: 'CommandCenterV2',
+        component: () => import('@/pages/CommandCenterV2.vue')
       },
       {
-        path: 'alerts',
-        redirect: '/events'
+        path: 'approvals-tickets',
+        name: 'ApprovalsTickets',
+        component: () => import('@/pages/ApprovalsTickets.vue')
       },
+      {
+        path: 'skills-policy',
+        name: 'SkillsPolicy',
+        component: () => import('@/pages/SkillsPolicy.vue')
+      },
+      {
+        path: 'system-audit',
+        name: 'SystemAudit',
+        component: () => import('@/pages/SystemAudit.vue')
+      },
+      // Retired observation UIs redirect cleanly to MCPHub deep-link hub
+      { path: 'assets', redirect: '/skills-policy?tab=mcp' },
+      { path: 'logs', redirect: '/skills-policy?tab=mcp' },
+      { path: 'zabbix', redirect: '/skills-policy?tab=mcp' },
+      // Legacy sub-routes preserved as direct links during Shadow Mode
+      { path: 'alerts', redirect: '/events' },
       {
         path: 'events',
         name: 'Events',
@@ -66,16 +84,6 @@ const routes: RouteRecordRaw[] = [
         path: 'tickets',
         name: 'Tickets',
         component: () => import('@/pages/Tickets.vue')
-      },
-      {
-        path: 'logs',
-        name: 'Logs',
-        component: () => import('@/pages/Logs.vue')
-      },
-      {
-        path: 'zabbix',
-        name: 'Zabbix',
-        component: () => import('@/pages/Zabbix.vue')
       },
       {
         path: 'settings',

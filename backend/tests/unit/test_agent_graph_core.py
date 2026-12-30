@@ -86,3 +86,35 @@ async def test_diagnostic_critic_rejects_missing_hypotheses():
     decision = await diagnostic_critic_agent.run(context)
     assert decision.output_payload["decision"] == "reject"
     assert decision.cited_evidence_item_ids == []
+
+
+def test_diagnostic_critic_does_not_consume_llm_budget():
+    assert getattr(diagnostic_critic_agent, "uses_llm", True) is False
+
+
+def test_insight_evidence_excerpt_extracts_command_output():
+    from agents.insight_analysis_agent import _compact_json_field, _evidence_excerpt
+
+    excerpt = _evidence_excerpt({
+        "evidence_type": "command_output",
+        "payload": {"outputs": [{"command": "show bgp sum", "output": "Neighbor 10.0.0.1 Idle", "stderr": ""}]},
+    })
+    assert excerpt is not None
+    assert "show bgp sum" in excerpt
+    assert "10.0.0.1 Idle" in excerpt
+    assert len(_compact_json_field("x" * 5000, max_chars=100)) < 130
+
+
+@pytest.mark.asyncio
+async def test_safety_critic_reads_latest_root_cause_claim():
+    from agents.safety_critic_agent import _find_claim
+
+    latest = _find_claim(
+        [
+            {"id": 1, "claim_type": "root_cause_assessment", "output_payload": {"root_cause": "round0"}},
+            {"id": 2, "claim_type": "root_cause_assessment", "output_payload": {"root_cause": "round1"}},
+        ],
+        "root_cause_assessment",
+    )
+    assert latest is not None
+    assert latest["id"] == 2

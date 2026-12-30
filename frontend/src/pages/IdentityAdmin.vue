@@ -136,18 +136,19 @@ onMounted(reload)
 </script>
 
 <style scoped>
-.admin-page { display: grid; gap: 20px; color: #0f172a; }
+.admin-page { display: grid; gap: 20px; color: var(--app-text); }
 header { display: flex; justify-content: space-between; gap: 20px; align-items: start; }
-h1, h2, p { margin-top: 0; } .eyebrow { color: #2563eb; font-weight: 800; letter-spacing: .08em; }
+h1, h2, p { margin-top: 0; } .eyebrow { color: var(--app-primary-text); font-weight: 700; letter-spacing: .06em; }
 .panel { padding: 18px; border: 1px solid var(--app-border); border-radius: var(--app-radius-md); background: var(--app-surface); }
 .provider-create { display: grid; grid-template-columns: 1fr 160px 1fr auto; gap: 10px; margin-bottom: 18px; }
 .provider-card, .user-row { display: grid; gap: 12px; padding: 14px; margin-top: 10px; border: 1px solid var(--app-border); border-radius: var(--app-radius-sm); }
-.card-title, .user-row > div:first-child { display: flex; align-items: center; gap: 12px; } code { color: #64748b; }
-label { display: grid; gap: 6px; color: #475569; font-size: 13px; font-weight: 700; }
-input, select, textarea { box-sizing: border-box; width: 100%; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 9px; font: inherit; }
-input[type='checkbox'] { width: auto; } textarea { font-family: ui-monospace, monospace; font-weight: 400; }
-button { padding: 9px 14px; border: 0; border-radius: 9px; color: white; background: #2563eb; cursor: pointer; }
+.card-title, .user-row > div:first-child { display: flex; align-items: center; gap: 12px; } code { color: var(--app-text-muted); }
+label { display: grid; gap: 6px; color: var(--app-text-soft); font-size: 13px; font-weight: 700; }
+input, select, textarea { box-sizing: border-box; width: 100%; min-height: 32px; padding: 6px 10px; border: 1px solid var(--app-border-strong); border-radius: var(--app-radius-sm); background: var(--app-surface); color: var(--app-text); font: inherit; }
+input[type='checkbox'] { width: auto; min-height: auto; } textarea { font-family: ui-monospace, monospace; font-weight: 400; }
+button { min-height: 32px; padding: 6px 12px; border: 0; border-radius: var(--app-radius-sm); color: var(--app-on-primary); background: var(--app-primary); cursor: pointer; }
 .roles { display: flex; flex-wrap: wrap; gap: 14px; } .roles label { display: flex; align-items: center; }
-.message { padding: 10px 14px; border-radius: 10px; background: #dbeafe; color: #1e3a8a; }
+.message { padding: 10px 14px; border-radius: var(--app-radius-sm); background: var(--app-primary-soft); color: var(--app-primary-text); border: 1px solid var(--app-primary-border); }
+@media (max-width: 720px) { input, select, textarea, button { min-height: 44px; } }
 @media (max-width: 900px) { .provider-create { grid-template-columns: 1fr; } }
 </style>

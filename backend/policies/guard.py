@@ -69,8 +69,8 @@ class PolicyGuard:
         gates.append(
             GateResult(
                 "risk",
-                True,
-                "risk_calculated",
+                not blocked_patterns and allowlist_ok,
+                "blocked_pattern_matched" if blocked_patterns else ("command_not_allowlisted" if not allowlist_ok else "risk_calculated"),
                 {
                     "base_risk": spec.risk_level,
                     "effective_risk": risk,
@@ -79,6 +79,10 @@ class PolicyGuard:
                 },
             )
         )
+        if blocked_patterns:
+            return self._decision(False, risk, gates, "blocked_pattern_matched", request, spec=spec, required_approval=True)
+        if not allowlist_ok:
+            return self._decision(False, risk, gates, "command_not_allowlisted", request, spec=spec, required_approval=True)
 
         autonomy_level = self._autonomy_level(db)
         approval_threshold = APPROVAL_THRESHOLD_BY_LEVEL.get(autonomy_level, 2)
@@ -140,23 +144,31 @@ class PolicyGuard:
         return self._decision(True, risk, gates, None, request, spec=spec, required_approval=required_approval, autonomy_level=autonomy_level)
 
     def _autonomy_level(self, db: Optional[Session]) -> int:
-        """Phase 4: resolve current autonomy level (0..5). Defaults to L1 (recommend) when DB unavailable."""
+        """Phase 4: resolve current autonomy level (0..5). Fails closed to L0 on DB errors."""
         if db is None:
             return int(AutonomyLevel.RECOMMEND) if settings.automation_observe_only else int(AutonomyLevel.ASSISTED)
         try:
             return int(automation_settings_service.get_autonomy_level(db))
         except Exception:
-            return int(AutonomyLevel.RECOMMEND) if settings.automation_observe_only else int(AutonomyLevel.ASSISTED)
+            return int(AutonomyLevel.OBSERVE_ONLY)
 
     def _circuit_breaker_tripped(self, db: Session, request: ToolRequest) -> bool:
         target_id = request.target.get("netbox_device_id") or request.target.get("device_ip") or request.target.get("host")
         if not target_id:
-            return False
+            return True
         since = datetime.now(timezone.utc) - timedelta(minutes=pipeline_thresholds.EXECUTION_CIRCUIT_BREAKER_WINDOW_MINUTES)
         count = (
             db.query(ExecutionRun)
             .filter(ExecutionRun.started_at >= since)
-            .filter(ExecutionRun.status.in_([ExecutionRunStatus.SUCCEEDED, ExecutionRunStatus.VERIFIED, ExecutionRunStatus.FAILED]))
+            .filter(
+                ExecutionRun.status.in_([
+                    ExecutionRunStatus.PENDING,
+                    ExecutionRunStatus.RUNNING,
+                    ExecutionRunStatus.SUCCEEDED,
+                    ExecutionRunStatus.VERIFIED,
+                    ExecutionRunStatus.FAILED,
+                ])
+            )
             .filter(ExecutionRun.request_payload["target_id"].as_string() == str(target_id))
             .count()
         )

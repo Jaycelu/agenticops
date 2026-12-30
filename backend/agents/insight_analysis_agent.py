@@ -8,6 +8,45 @@ from models.llm_client import LLMClient
 from services.model_registry import build_client
 from orchestration.graph_contracts import EvidenceRequest
 from config.settings import settings
+from tools.registry import tool_registry
+
+
+def _compact_json_field(value: Any, max_chars: int = 4000) -> Any:
+    if value is None or isinstance(value, (int, float, bool)):
+        return value
+    if isinstance(value, str):
+        return value if len(value) <= max_chars else f"{value[:max_chars]}...[truncated]"
+    try:
+        rendered = json.dumps(value, ensure_ascii=False, default=str)
+    except Exception:
+        rendered = str(value)
+    if len(rendered) <= max_chars:
+        return value
+    return f"{rendered[:max_chars]}...[truncated]"
+
+
+def _evidence_excerpt(item: Dict[str, Any], max_chars: int = 2000) -> str | None:
+    payload = item.get("payload")
+    if not isinstance(payload, dict):
+        return None
+    outputs = payload.get("outputs")
+    if isinstance(outputs, list) and outputs:
+        parts: List[str] = []
+        for entry in outputs:
+            if not isinstance(entry, dict):
+                continue
+            cmd = str(entry.get("command") or "").strip()
+            out = str(entry.get("output") or "").strip()
+            err = str(entry.get("stderr") or "").strip()
+            chunk = f"$ {cmd}\n{out}" if cmd else out
+            if err:
+                chunk += f"\n[stderr] {err}"
+            if chunk:
+                parts.append(chunk)
+        combined = "\n---\n".join(parts)
+        return combined if len(combined) <= max_chars else f"{combined[:max_chars]}...[truncated]"
+    text = json.dumps(payload, ensure_ascii=False, default=str)
+    return text if len(text) <= max_chars else f"{text[:max_chars]}...[truncated]"
 
 
 class InsightAnalysisAgent(BaseOpsAgent):
@@ -26,8 +65,8 @@ class InsightAnalysisAgent(BaseOpsAgent):
             " hypotheses 是根因假设树，列表形式，含 2-4 个候选；证据严重不足时可只给 1 个 unknown 候选。"
             "每个候选含 id (h1, h2, ...), cause_code, cause, confidence (0..1), status, missing_evidence,"
             " supporting_evidence_ids 与 contradicting_evidence_ids（均为 evidence_items_index 中出现过的整数 id，不得编造），"
-            "以及 next_probe_requests。next_probe_requests 只能使用用户输入中明确提供的 netbox_device_id，"
-            "且每项必须含 probe_id,target.netbox_device_id,parameters,reason,expected_evidence_type；禁止输出 shell 或原始命令。"
+            "以及 next_probe_requests。next_probe_requests 只能使用用户输入中明确提供的 netbox_device_id 和 available_tools 中列出的 probe_id，"
+            "参数必须符合对应 tool 的 param_schema，且每项必须含 probe_id,target.netbox_device_id,parameters,reason,expected_evidence_type；禁止输出 shell 或原始命令。"
             "优先输出对主候选有反证或可证伪的候选。"
         )
         result = await self.llm_client.chat_completion_with_json(
@@ -64,9 +103,38 @@ class InsightAnalysisAgent(BaseOpsAgent):
         if ssh_available:
             evidence_refs.append({"type": "execution_channel", "ref": "runtime.ssh_result"})
 
-        evidence_index = [
-            {"id": item.get("id"), "evidence_type": item.get("evidence_type"), "summary": item.get("summary")}
-            for item in (context.evidence_items or [])[:12]
+        available_tools = [
+            {
+                "tool_id": spec.tool_id,
+                "param_schema": spec.param_schema,
+                "target_scope": spec.target_scope,
+                "vendor_support": spec.vendor_support,
+            }
+            for spec in tool_registry.agent_tools()
+        ]
+        recent_evidence = (context.evidence_items or [])[-16:]
+        evidence_index = []
+        for item in recent_evidence:
+            entry: Dict[str, Any] = {
+                "id": item.get("id"),
+                "evidence_type": item.get("evidence_type"),
+                "source_system": item.get("source_system"),
+                "summary": item.get("summary"),
+            }
+            if str(item.get("evidence_type")) == "command_output":
+                excerpt = _evidence_excerpt(item, max_chars=2000)
+                if excerpt:
+                    entry["output_excerpt"] = excerpt
+            evidence_index.append(entry)
+        compact_claims = [
+            {
+                "id": claim.get("id"),
+                "claim_type": claim.get("claim_type"),
+                "confidence": claim.get("confidence"),
+                "gaps": claim.get("gaps") or [],
+                "output_payload": _compact_json_field(claim.get("output_payload"), max_chars=2000),
+            }
+            for claim in (context.prior_claims or [])[-8:]
         ]
         payload = {
             "case": {
@@ -78,13 +146,15 @@ class InsightAnalysisAgent(BaseOpsAgent):
                 "netbox_device_id": context.netbox_device_id,
             },
             "insight_round": context.insight_round,
+            "available_tools": available_tools,
             "evidence_items_index": evidence_index,
-            "log_summary": log_summary,
-            "device": device,
-            "topology": topology,
-            "zabbix_alerts": zabbix_alerts,
-            "execution_channel": ssh_result if ssh_available else {},
-            "prior_claims": context.prior_claims,
+            "probe_errors": context.runtime.get("probe_errors") or [],
+            "log_summary": _compact_json_field(log_summary, max_chars=4000),
+            "device": _compact_json_field(device, max_chars=2000),
+            "topology": _compact_json_field(topology, max_chars=4000),
+            "zabbix_alerts": _compact_json_field(zabbix_alerts, max_chars=3000),
+            "execution_channel": _compact_json_field(ssh_result, max_chars=4000) if ssh_available else {},
+            "prior_claims": compact_claims,
         }
         llm_result = await self._infer_with_llm(payload)
 

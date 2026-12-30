@@ -254,8 +254,8 @@ class ExecutionEngine:
             is_observe_only = automation_mode_data.get("is_observe_only", True)
             db.close()
         except Exception:
-            # 如果获取失败，回退到默认值
-            is_observe_only = settings.automation_observe_only
+            # Fail closed on DB errors so strict observe-only restrictions cannot silently relax.
+            is_observe_only = True
 
         # Safety first: in observe-only mode, block non-read-only actions.
         if (

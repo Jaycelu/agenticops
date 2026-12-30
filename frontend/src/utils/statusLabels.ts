@@ -29,9 +29,23 @@ export const CASE_STATUS_LABELS: Record<string, string> = {
 }
 
 export const CASE_PHASE_LABELS: Record<string, string> = {
-  intake: "接入",
-  analysis: "分析",
+  intake: "事件接入",
+  evidence: "证据收集",
+  analysis: "证据分析",
   remediation_draft: "修复草案",
+  planning: "处置规划",
+  approval: "等待审批",
+  execution: "执行处置",
+  verification: "效果验证",
+  closure: "闭环归档",
+}
+
+/**
+ * Get Chinese label for a case phase.
+ */
+export function formatPhase(phase: string | null | undefined): string {
+  if (!phase) return ""
+  return CASE_PHASE_LABELS[phase.toLowerCase()] ?? phase
 }
 
 /**

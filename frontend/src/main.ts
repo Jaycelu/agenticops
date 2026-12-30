@@ -5,6 +5,9 @@ import router from './router'
 import './style.css'
 import '@/api/http'
 import { useAuthStore } from '@/stores/auth'
+import { initTheme } from '@/utils/theme'
+
+initTheme()
 
 const app = createApp(App)
 const pinia = createPinia()

@@ -495,6 +495,7 @@ class NetBoxMCP(BaseMCP):
             config_text = await loop.run_in_executor(
                 None,
                 self._fetch_config_via_ssh,
+                device_id,
                 device_ip,
                 username,
                 password,
@@ -524,18 +525,46 @@ class NetBoxMCP(BaseMCP):
         except Exception as e:
             return self._error(f"Failed to fetch config: {str(e)}")
     
-    def _fetch_config_via_ssh(self, ip: str, username: str, password: str, port: int) -> str:
+    def _fetch_config_via_ssh(self, device_id: int, ip: str, username: str, password: str, port: int) -> str:
         """通过SSH获取设备配置"""
         import paramiko
-        from datetime import datetime
         import time
-        
+        from database import SessionLocal
+        from models.probe import DeviceHostKey
+        from probes.ssh_transport import HostKeyRejected, PinnedHostKeyPolicy
+
         ssh = paramiko.SSHClient()
-        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-        
+        db = SessionLocal()
+        try:
+            host_key = (
+                db.query(DeviceHostKey)
+                .filter(
+                    DeviceHostKey.netbox_device_id == device_id,
+                    DeviceHostKey.port == port,
+                    DeviceHostKey.active.is_(True),
+                )
+                .first()
+            )
+            if host_key is None:
+                raise HostKeyRejected("device_host_key_not_registered")
+            ssh.set_missing_host_key_policy(
+                PinnedHostKeyPolicy(host_key.algorithm, host_key.fingerprint_sha256)
+            )
+        finally:
+            db.close()
+
         try:
             # 连接设备
-            ssh.connect(ip, port=port, username=username, password=password, timeout=30, banner_timeout=30)
+            ssh.connect(
+                ip,
+                port=port,
+                username=username,
+                password=password,
+                timeout=30,
+                banner_timeout=30,
+                look_for_keys=False,
+                allow_agent=False,
+            )
             
             # 使用invoke_shell执行命令
             shell = ssh.invoke_shell()

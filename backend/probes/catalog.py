@@ -68,7 +68,7 @@ class ProbeCatalog:
         platform_key = self._platform_key(platform)
         templates = definition.platforms.get(platform_key) or definition.platforms["default"]
         commands = [template.format_map(normalized) for template in templates]
-        if any(any(char in command for char in ("\n", "\r", ";", "&&", "||", "`", "$(`", ">", "<")) for command in commands):
+        if any(any(char in command for char in ("\n", "\r", ";", "&&", "||", "|", "`", "$(", ">", "<")) for command in commands):
             raise ProbeCatalogError("unsafe_rendered_command")
         return definition, commands
 

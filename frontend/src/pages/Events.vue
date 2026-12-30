@@ -989,17 +989,17 @@ watch(
   display: flex;
   gap: 6px;
   flex-direction: column;
-  color: #334155;
+  color: var(--app-text-soft);
   font-size: 13px;
 }
 
 .cluster-insight strong {
-  color: #0f172a;
+  color: var(--app-text);
   font-size: 12px;
 }
 
 .cluster-hint {
-  color: #47627f;
+  color: var(--app-text-muted);
 }
 
 .filter-group {
@@ -1059,7 +1059,7 @@ watch(
 
 .alert-host {
   font-size: 13px;
-  color: #334155;
+  color: var(--app-text-soft);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -1068,13 +1068,13 @@ watch(
 .alert-name {
   margin-top: 6px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--app-text);
 }
 
 .event-meta {
   margin-top: 6px;
   font-size: 12px;
-  color: #5e738f;
+  color: var(--app-text-muted);
   display: flex;
   gap: 16px;
   flex-wrap: wrap;
@@ -1083,7 +1083,7 @@ watch(
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.45);
+  background: var(--app-scrim);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1093,13 +1093,13 @@ watch(
 .detail-row {
   display: flex;
   justify-content: space-between;
-  border-bottom: 1px dashed rgba(148, 163, 184, 0.24);
+  border-bottom: 1px dashed var(--app-border);
   padding: 8px 0;
   font-size: 14px;
 }
 
 .detail-row span {
-  color: #64748b;
+  color: var(--app-text-muted);
 }
 
 .detail-actions {
@@ -1112,36 +1112,36 @@ watch(
 .action-message {
   margin-top: 10px;
   font-size: 13px;
-  color: #334155;
+  color: var(--app-text-soft);
 }
 
 .relation-panel {
   margin-top: 12px;
-  border-top: 1px solid rgba(148, 163, 184, 0.2);
+  border-top: 1px solid var(--app-border);
   padding-top: 10px;
 }
 
 .relation-panel h4 {
   font-size: 13px;
-  color: #334155;
+  color: var(--app-text);
   margin: 8px 0 6px;
 }
 
 .relation-item {
   font-size: 12px;
-  color: #43566f;
+  color: var(--app-text-soft);
   padding: 6px 0;
 }
 
 .playbook-panel {
   margin-top: 12px;
-  border-top: 1px solid rgba(148, 163, 184, 0.2);
+  border-top: 1px solid var(--app-border);
   padding-top: 10px;
 }
 
 .playbook-panel h4 {
   font-size: 13px;
-  color: #334155;
+  color: var(--app-text);
   margin: 8px 0 6px;
 }
 
@@ -1155,33 +1155,33 @@ watch(
 .check-badge {
   border-radius: 5px;
   padding: 2px 8px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 
 .check-badge.passed {
-  background: #dcfce7;
-  color: #166534;
+  background: var(--app-success-soft);
+  color: var(--app-success-text);
 }
 
 .check-badge.failed {
-  background: #fee2e2;
-  color: #991b1b;
+  background: var(--app-danger-soft);
+  color: var(--app-danger-text);
 }
 
 .check-note {
   font-size: 12px;
-  color: #64748b;
+  color: var(--app-text-muted);
 }
 
 .check-note.error {
-  color: #991b1b;
+  color: var(--app-danger-text);
 }
 
 .playbook-yaml {
   max-height: 220px;
   overflow: auto;
-  background: #0f172a;
+  background: var(--app-surface-dark);
   color: #e2e8f0;
   border-radius: 8px;
   padding: 10px;
@@ -1205,43 +1205,45 @@ watch(
 .task-status-badge {
   border-radius: 5px;
   padding: 2px 8px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .task-status-badge.status-success {
-  color: #166534;
-  background: #dcfce7;
+  color: var(--app-success-text);
+  background: var(--app-success-soft);
 }
 
 .task-status-badge.status-running {
-  color: #1d4ed8;
-  background: #dbeafe;
+  color: var(--app-primary-text);
+  background: var(--app-primary-soft);
 }
 
 .task-status-badge.status-pending {
-  color: #92400e;
-  background: #fef3c7;
+  color: var(--app-warning-text);
+  background: var(--app-warning-soft);
 }
 
 .task-status-badge.status-failed {
-  color: #991b1b;
-  background: #fee2e2;
+  color: var(--app-danger-text);
+  background: var(--app-danger-soft);
 }
 
 .task-status-badge.status-default {
-  color: #334155;
-  background: #e2e8f0;
+  color: var(--app-pill-text);
+  background: var(--app-pill-bg);
 }
 
-.btn-link-task {
-  min-height: 34px;
-  padding: 6px 12px;
-  font-size: 12px;
+@media (min-width: 721px) {
+  .btn-link-task {
+    min-height: 34px;
+    padding: 6px 12px;
+    font-size: 12px;
+  }
 }
 
 .relation-item.muted {
-  color: #94a3b8;
+  color: var(--app-text-muted);
 }
 
 .animate-spin {

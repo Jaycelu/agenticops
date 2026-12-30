@@ -27,8 +27,8 @@ class AutonomousRemediationAgent(BaseOpsAgent):
 
     async def run(self, context: AgentExecutionContext) -> AgentDecision:
         prior_claims = context.prior_claims or []
-        insight_claim = next((item for item in prior_claims if item.get("claim_type") == "root_cause_assessment"), {})
-        triage_claim = next((item for item in prior_claims if item.get("claim_type") == "triage_assessment"), {})
+        insight_claim = next((item for item in reversed(prior_claims) if item.get("claim_type") == "root_cause_assessment"), {})
+        triage_claim = next((item for item in reversed(prior_claims) if item.get("claim_type") == "triage_assessment"), {})
 
         root_cause = ((insight_claim.get("output_payload") or {}).get("root_cause")) or "unknown"
         impact_scope = ((insight_claim.get("output_payload") or {}).get("impact_scope")) or "single_device"

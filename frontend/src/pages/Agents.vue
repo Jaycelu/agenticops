@@ -146,13 +146,13 @@ onMounted(async () => {
 
 .info-card p {
   margin-top: 8px;
-  color: #43566f;
+  color: var(--app-text-soft);
 }
 
 .meta-row,
 .stats-row {
   margin-top: 10px;
-  color: #5e738f;
+  color: var(--app-text-muted);
   font-size: 13px;
   flex-wrap: wrap;
 }
@@ -166,7 +166,7 @@ onMounted(async () => {
 
 .table-row p,
 .table-row span {
-  color: #5e738f;
+  color: var(--app-text-muted);
 }
 
 @media (max-width: 980px) {

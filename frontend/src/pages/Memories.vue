@@ -139,12 +139,12 @@ onMounted(async () => {
 
 .memory-card p {
   margin-top: 8px;
-  color: #43566f;
+  color: var(--app-text-soft);
 }
 
 .memory-meta {
   margin-top: 10px;
-  color: #5e738f;
+  color: var(--app-text-muted);
   font-size: 13px;
   flex-wrap: wrap;
 }

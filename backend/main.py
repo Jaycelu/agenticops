@@ -9,7 +9,6 @@ from config.logging import setup_logging
 from api import (
     assets_router,
     logs_router,
-    compat_router,
     settings_router,
     sites_router,
     cases_router,
@@ -23,6 +22,7 @@ from api import (
     webhooks_router,
     ingestion_router,
     events_router,
+    v2_router,
 )
 from api.ssh_management import router as ssh_management_router
 from api.tickets import router as tickets_router
@@ -75,16 +75,17 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="NetOps AI Platform",
     description="AI-driven Network Operations Platform",
-    version="0.2.0",
+    version="0.2.2",
     lifespan=lifespan
 )
 
-allowed_origins = {
-    "http://localhost:5173",
-    "http://localhost:5174",
-    "http://localhost:3000",
-    settings.frontend_url,
-}
+allowed_origins = {settings.frontend_url}
+if settings.debug:
+    allowed_origins.update({
+        "http://localhost:5173",
+        "http://localhost:5174",
+        "http://localhost:3000",
+    })
 
 app.add_middleware(CSRFMiddleware)
 app.add_middleware(
@@ -100,10 +101,6 @@ install_error_handlers(app)
 read_dependency = [Depends(require_permissions(Permission.CASES_READ.value))]
 app.include_router(assets_router, dependencies=read_dependency)
 app.include_router(logs_router, dependencies=read_dependency)
-app.include_router(
-    compat_router,
-    dependencies=[Depends(require_permissions(Permission.AUTOMATION_MANAGE.value))],
-)
 app.include_router(
     settings_router,
     dependencies=[Depends(require_permissions(Permission.INTEGRATIONS_MANAGE.value))],
@@ -125,11 +122,12 @@ app.include_router(identity_admin_router)
 app.include_router(probes_router)
 app.include_router(webhooks_router)
 app.include_router(ingestion_router)
+app.include_router(v2_router)
 
 
 @app.get("/")
 async def root():
-    return {"message": "NetOps AI Platform API", "version": "0.2.0"}
+    return {"message": "NetOps AI Platform API", "version": "0.2.2"}
 
 
 @app.get("/health/live")
@@ -203,6 +201,7 @@ async def health_dependencies():
 
 @app.get("/metrics", response_class=PlainTextResponse)
 async def prometheus_metrics():
+    from models.agent_graph import AgentGraphRun, AgentTask
     from models.execution_job import ExecutionJob
     from models.ingestion import IngestionCheckpoint
     from models.verification import VerificationRun
@@ -212,16 +211,33 @@ async def prometheus_metrics():
 
     db = SessionLocal()
     try:
+        now = datetime.now(timezone.utc)
         gauges = {
             "agenticops_execution_jobs_running": float(db.query(ExecutionJob.id).filter(ExecutionJob.status == "running").count()),
             "agenticops_webhook_deliveries_pending": float(db.query(WebhookDelivery.id).filter(WebhookDelivery.status.in_(["pending", "retry", "delivering"])).count()),
             "agenticops_webhook_deliveries_dead": float(db.query(WebhookDelivery.id).filter(WebhookDelivery.status == "dead").count()),
             "agenticops_verifications_pending": float(db.query(VerificationRun.id).filter(VerificationRun.status.in_(["pending", "checking"])).count()),
             "agenticops_elk_checkpoint_lag_seconds": float(db.query(func.coalesce(func.max(IngestionCheckpoint.lag_seconds), 0)).scalar() or 0),
+            "agenticops_agent_graph_runs_queued": float(db.query(AgentGraphRun.id).filter(AgentGraphRun.status == "queued").count()),
+            "agenticops_agent_graph_runs_running": float(db.query(AgentGraphRun.id).filter(AgentGraphRun.status == "running").count()),
+            "agenticops_agent_graph_runs_waiting_evidence": float(db.query(AgentGraphRun.id).filter(AgentGraphRun.status == "waiting_evidence").count()),
+            "agenticops_agent_graph_runs_waiting_human": float(db.query(AgentGraphRun.id).filter(AgentGraphRun.status == "waiting_human").count()),
+            "agenticops_agent_graph_runs_failed": float(db.query(AgentGraphRun.id).filter(AgentGraphRun.status == "failed").count()),
+            "agenticops_agent_graph_runs_budget_exhausted": float(db.query(AgentGraphRun.id).filter(AgentGraphRun.status == "budget_exhausted").count()),
+            "agenticops_agent_graph_stale_leases": float(
+                db.query(AgentGraphRun.id).filter(
+                    AgentGraphRun.status.in_(["queued", "running", "waiting_evidence"]),
+                    AgentGraphRun.lease_expires_at.isnot(None),
+                    AgentGraphRun.lease_expires_at < now,
+                ).count()
+            ),
+            "agenticops_agent_tasks_ready": float(db.query(AgentTask.id).filter(AgentTask.status == "ready").count()),
+            "agenticops_agent_tasks_running": float(db.query(AgentTask.id).filter(AgentTask.status == "running").count()),
+            "agenticops_agent_tasks_failed": float(db.query(AgentTask.id).filter(AgentTask.status == "failed").count()),
             "agenticops_worker_alive": float(
                 bool(
                     db.query(WorkerHeartbeat.worker_name).filter(
-                        WorkerHeartbeat.last_seen_at >= datetime.now(timezone.utc) - timedelta(minutes=2),
+                        WorkerHeartbeat.last_seen_at >= now - timedelta(minutes=2),
                         WorkerHeartbeat.status.in_(["healthy", "degraded"]),
                     ).first()
                 )

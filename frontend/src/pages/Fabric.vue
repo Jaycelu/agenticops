@@ -240,12 +240,12 @@ watch(
 
 .info-card p {
   margin-top: 8px;
-  color: #43566f;
+  color: var(--app-text-soft);
 }
 
 .meta-row {
   margin-top: 10px;
-  color: #5e738f;
+  color: var(--app-text-muted);
   font-size: 13px;
   flex-wrap: wrap;
 }
@@ -262,20 +262,22 @@ watch(
   flex-direction: column;
   gap: 4px;
   padding: 10px 12px;
-  border-radius: 14px;
-  background: rgba(15, 90, 224, 0.06);
+  border-radius: var(--app-radius-sm);
+  background: var(--app-primary-soft);
+  border: 1px solid var(--app-primary-border);
 }
 
 .recommended-item strong {
   font-size: 13px;
+  color: var(--app-text);
 }
 
 .recommended-item span {
-  color: #5e738f;
+  color: var(--app-text-soft);
   font-size: 12px;
 }
 
-.approval-comment { width: 100%; min-height: 72px; box-sizing: border-box; margin-top: 12px; padding: 10px; border: 1px solid #cbd5e1; border-radius: 10px; resize: vertical; }
+.approval-comment { width: 100%; min-height: 72px; box-sizing: border-box; margin-top: 12px; padding: 10px; color: var(--app-text); background: var(--app-surface); border: 1px solid var(--app-border-strong); border-radius: var(--app-radius-sm); resize: vertical; }
 .plan-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 
 @media (max-width: 980px) {

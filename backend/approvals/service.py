@@ -126,6 +126,8 @@ class ApprovalService:
         )
         if version is None:
             raise ValueError("no pending frozen plan version")
+        if version.initiated_by_user_id is not None and principal.user_id == version.initiated_by_user_id:
+            raise ValueError("self_approval_forbidden")
         now = datetime.now(timezone.utc)
         if version.expires_at <= now:
             version.state = "expired"

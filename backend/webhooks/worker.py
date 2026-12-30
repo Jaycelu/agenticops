@@ -12,7 +12,7 @@ from sqlalchemy import or_
 from config.settings import settings
 from database import SessionLocal
 from models.webhook import OutboxEvent, WebhookDelivery, WebhookEndpoint
-from webhooks.security import decrypt_endpoint_secret, sign_payload, validate_webhook_url
+from webhooks.security import UnsafeWebhookURL, decrypt_endpoint_secret, sign_payload, validate_webhook_url
 
 
 logger = logging.getLogger(__name__)
@@ -86,20 +86,44 @@ class WebhookWorker:
                 "X-AgenticOps-Signature": sign_payload(secret, timestamp, event.event_id, body),
             }
             with httpx.Client(timeout=endpoint.timeout_seconds, follow_redirects=False, trust_env=False) as client:
-                request = client.build_request("POST", validated.pinned_url(), headers=headers, content=body)
-                request.extensions["sni_hostname"] = validated.hostname
-                response = client.send(request)
-            delivery.last_http_status = response.status_code
-            delivery.response_digest = hashlib.sha256(response.content[:65536]).hexdigest()
-            if 200 <= response.status_code < 300:
+                with client.stream(
+                    "POST",
+                    validated.pinned_url(),
+                    headers=headers,
+                    content=body,
+                    extensions={"sni_hostname": validated.hostname},
+                ) as response:
+                    delivery.last_http_status = response.status_code
+                    hasher = hashlib.sha256()
+                    read_bytes = 0
+                    for chunk in response.iter_bytes():
+                        remaining = 65536 - read_bytes
+                        if remaining <= 0:
+                            break
+                        piece = chunk[:remaining]
+                        hasher.update(piece)
+                        read_bytes += len(piece)
+                    delivery.response_digest = hasher.hexdigest()
+                    status_code = response.status_code
+            if 200 <= status_code < 300:
                 delivery.status = "delivered"
                 delivery.delivered_at = datetime.now(timezone.utc)
                 delivery.lease_expires_at = None
                 delivery.last_error_code = None
                 db.commit()
                 return
-            retryable = response.status_code in {408, 425, 429} or response.status_code >= 500
-            self._fail(db, delivery, endpoint, f"http_{response.status_code}", retryable=retryable)
+            retryable = status_code in {408, 425, 429} or status_code >= 500
+            self._fail(db, delivery, endpoint, f"http_{status_code}", retryable=retryable)
+        except UnsafeWebhookURL as exc:
+            db.rollback()
+            delivery = db.query(WebhookDelivery).filter(WebhookDelivery.id == delivery_id).with_for_update().first()
+            endpoint = (
+                db.query(WebhookEndpoint).filter(WebhookEndpoint.id == delivery.endpoint_id).first()
+                if delivery
+                else None
+            )
+            if delivery:
+                self._fail(db, delivery, endpoint, type(exc).__name__, retryable=False)
         except (httpx.HTTPError, OSError, ValueError) as exc:
             db.rollback()
             delivery = db.query(WebhookDelivery).filter(WebhookDelivery.id == delivery_id).with_for_update().first()

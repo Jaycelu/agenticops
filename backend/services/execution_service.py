@@ -401,13 +401,31 @@ class ExecutionService:
         for action in actions:
             request = self._build_tool_request(action, case=case, plan=plan, triggered_by=principal.username)
             spec = tool_registry.get(request.tool_id)
+            if request.tool_id in ADVISORY_TOOL_IDS:
+                summaries.append({
+                    "execution_run_id": None,
+                    "tool_id": request.tool_id,
+                    "action_index": len(summaries) + 1,
+                    "status": "skipped",
+                    "allowed": True,
+                    "blocked_reason": None,
+                    "effective_risk": int(getattr(spec, "risk_level", 0) or 0) if spec else 0,
+                    "mode": request.mode,
+                    "target": {
+                        "device_ip": request.target.get("device_ip"),
+                        "host": request.target.get("host"),
+                    },
+                })
+                continue
             decision = self.guard.check(request, case=case, plan=plan, db=db)
             summaries.append({
+                "execution_run_id": None,
                 "tool_id": request.tool_id,
                 "action_index": len(summaries) + 1,
+                "status": "would_execute" if decision.allowed else "would_block",
                 "allowed": decision.allowed,
                 "blocked_reason": decision.blocked_reason,
-                "effective_risk": int(getattr(spec, "risk_level", 0) or 0) if spec else 0,
+                "effective_risk": int(decision.effective_risk),
                 "mode": request.mode,
                 "target": {
                     "device_ip": request.target.get("device_ip"),
@@ -575,7 +593,14 @@ class ExecutionService:
         action_config.setdefault("timeout", spec.timeout)
         action_config.setdefault("read_only", request.mode == "observe" and request.tool_id != "script.run")
         if case.netbox_device_id:
-            action_config.setdefault("netbox_device_id", int(case.netbox_device_id))
+            supplied_device_id = action_config.get("netbox_device_id")
+            if supplied_device_id is not None and int(supplied_device_id) != int(case.netbox_device_id):
+                return {
+                    "status": ExecutionStatus.FAILED.value,
+                    "message": "Action target device does not match case device",
+                    "error": "target_device_mismatch",
+                }
+            action_config["netbox_device_id"] = int(case.netbox_device_id)
         context = {
             "case_id": int(case.id),
             "case_code": case.case_code,

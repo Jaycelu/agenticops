@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -7,7 +8,9 @@ from typing import Any
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from loguru import logger
+from pydantic import ValidationError
 
+from adapters.ssh_adapter import ssh_adapter
 from agents.alert_triage_agent import alert_triage_agent
 from agents.autonomous_remediation_agent import autonomous_remediation_agent
 from agents.diagnostic_critic_agent import diagnostic_critic_agent
@@ -22,6 +25,7 @@ from models.agenticops import AgentClaim, AgentRun, CaseRecord, EvidenceItem, Me
 from orchestration.agent_runner import agent_runner
 from orchestration.case_supervisor import case_supervisor
 from orchestration.graph_contracts import EvidenceRequest
+from orchestration.plan_builder import plan_builder
 from services.agent_checkpoint_service import agent_checkpoint_service
 from services.agent_budget_service import BudgetExhausted, agent_budget_service
 from services.agent_task_service import agent_task_service
@@ -30,6 +34,7 @@ from services.case_state_service import case_state_service
 from services.case_timeline_service import case_timeline_service
 from services.memory_ingestion_service import memory_ingestion_service
 from observability.metrics import metrics_registry
+from tools.registry import tool_registry
 
 
 AGENTS = {
@@ -44,13 +49,15 @@ AGENTS = {
 
 class CaseGraphEngine:
     async def execute_task(self, db: Session, graph_run: AgentGraphRun, task: AgentTask) -> None:
-        correlation_id = str(uuid.uuid4())
+        correlation_id = str((graph_run.input_payload or {}).get("correlation_id") or uuid.uuid4())
         task_log = logger.bind(
             request_id=(graph_run.input_payload or {}).get("request_id"),
+            graph_run_id=graph_run.id,
             case_id=task.case_id, task_id=task.id, agent_run_id=None, tool_call_id=None,
             graph_node=task.graph_node, correlation_id=correlation_id,
         )
         task_log.info("agent_graph_task_started")
+        starting_attempt = int(task.attempt_count or 0)
         graph_run.status = "running"
         graph_run.started_at = graph_run.started_at or datetime.now(timezone.utc)
         graph_run.current_node = task.graph_node
@@ -81,14 +88,15 @@ class CaseGraphEngine:
                     return
             elapsed = (datetime.now(timezone.utc) - graph_run.started_at).total_seconds()
             agent_budget_service.record_runtime(db, graph_run.id, elapsed)
+            node_timeout = float(max(30, min(300, int(settings.agent_max_runtime_seconds))))
             if task.graph_node == "normalize":
                 self._normalize(db, graph_run, task, correlation_id)
             elif task.graph_node == "supervisor":
                 self._supervise(db, graph_run, task, correlation_id)
             elif task.graph_node == "evidence_collection":
-                await self._collect_evidence(db, graph_run, task, correlation_id)
+                await asyncio.wait_for(self._collect_evidence(db, graph_run, task, correlation_id), timeout=node_timeout)
             elif task.graph_node in {"triage", "historical", "diagnostic", "critic", "plan_candidate", "safety_review"}:
-                await self._run_agent_node(db, graph_run, task, correlation_id)
+                await asyncio.wait_for(self._run_agent_node(db, graph_run, task, correlation_id), timeout=node_timeout)
             else:
                 raise ValueError(f"unknown graph node: {task.graph_node}")
             if task.status == "running":
@@ -122,9 +130,9 @@ class CaseGraphEngine:
             db.rollback()
             task = db.query(AgentTask).filter(AgentTask.id == task.id).with_for_update().one()
             graph_run = db.query(AgentGraphRun).filter(AgentGraphRun.id == graph_run.id).with_for_update().one()
-            # The transition to running belongs to the rolled-back transaction.
-            # Persist the failed attempt explicitly so retries remain bounded.
-            task.attempt_count += 1
+            # Ensure retries increment by exactly 1 whether or not rollback
+            # reverted the earlier running transition.
+            task.attempt_count = max(int(task.attempt_count or 0), starting_attempt) + 1 if int(task.attempt_count or 0) == starting_attempt else int(task.attempt_count or 0)
             task.started_at = task.started_at or datetime.now(timezone.utc)
             if task.attempt_count < task.max_attempts:
                 task.status = "ready"
@@ -226,6 +234,10 @@ class CaseGraphEngine:
             return
         credential_id = (graph_run.input_payload or {}).get("credential_id")
         if not credential_id:
+            case = db.query(CaseRecord).filter(CaseRecord.id == task.case_id).one()
+            if case.netbox_device_id:
+                credential_id = ssh_adapter.resolve_credential_id(db, case.netbox_device_id)
+        if not credential_id:
             agent_task_service.transition(db, task, "waiting_human", error="credential_required_for_probe")
             graph_run.status = "waiting_human"
             graph_run.current_node = "human_gate"
@@ -248,15 +260,27 @@ class CaseGraphEngine:
         tool_call_ids = []
         errors = []
         for index, raw in enumerate(requests[: settings.agent_max_tool_calls_per_run]):
-            request = EvidenceRequest.model_validate(raw)
-            _call, evidence = agent_tool_service.execute_probe(
-                db, task=task, request_payload=request.model_dump(mode="json"), credential_id=int(credential_id), call_index=index,
-            )
+            try:
+                request = EvidenceRequest.model_validate(raw)
+                _call, evidence = await agent_tool_service.execute_probe_async(
+                    db, task=task, request_payload=request.model_dump(mode="json"),
+                    credential_id=int(credential_id), call_index=index,
+                    correlation_id=correlation_id,
+                    request_id=(graph_run.input_payload or {}).get("request_id"),
+                )
+            except (AgentToolRejected, ValidationError) as exc:
+                errors.append({
+                    "probe_id": raw.get("probe_id") if isinstance(raw, dict) else None,
+                    "error": str(exc),
+                    "retryable": False,
+                    "root_cause_hint": "invalid_tool_selection_or_parameters",
+                })
+                continue
             tool_call_ids.append(_call.id)
             if evidence:
                 evidence_ids.append(evidence.id)
             elif _call.error_message:
-                errors.append({"tool_call_id": _call.id, "error": _call.error_message})
+                errors.append({"tool_call_id": _call.id, "probe_id": request.probe_id, "error": _call.error_message, "retryable": True})
         task.output_payload = {
             "evidence_ids": evidence_ids,
             "tool_call_ids": tool_call_ids,
@@ -327,7 +351,7 @@ class CaseGraphEngine:
                 else:
                     hypothesis.status = "supported"
         elif task.graph_node == "plan_candidate":
-            plan = case_orchestrator._create_remediation_plan(db, case, run, claim, run.output_payload or {})
+            plan = plan_builder.build(db, case, run, claim, run.output_payload or {})
             task.output_payload = {**(run.output_payload or {}), "remediation_plan_id": plan.id}
         elif task.graph_node == "safety_review":
             decision = str((run.output_payload or {}).get("decision") or "rejected")
@@ -351,7 +375,14 @@ class CaseGraphEngine:
             AgentRun.graph_run_id == graph_run.id,
         ).order_by(AgentRun.id.desc()).all()
         safety = next((item for item in latest_runs if (item.agent_type.value if hasattr(item.agent_type, "value") else str(item.agent_type)) == "safety_critic"), None)
-        insight = next((item for item in latest_runs if (item.agent_type.value if hasattr(item.agent_type, "value") else str(item.agent_type)) == "insight_analysis"), None)
+        insight = next(
+            (
+                item for item in latest_runs
+                if (item.agent_type.value if hasattr(item.agent_type, "value") else str(item.agent_type)) == "insight_analysis"
+                and item.agent_name == "Insight Analysis Agent"
+            ),
+            None,
+        )
         content = {
             "graph_run_id": graph_run.id,
             "status": graph_run.status,
@@ -384,9 +415,22 @@ class CaseGraphEngine:
             AgentClaim.case_id == case.id, AgentRun.graph_run_id == graph_run.id,
         ).order_by(AgentClaim.id.asc()).all()
         runtime_task = db.query(AgentTask).filter(
-            AgentTask.graph_run_id == graph_run.id, AgentTask.graph_node == "evidence_collection", AgentTask.status == "completed",
+            AgentTask.graph_run_id == graph_run.id,
+            AgentTask.graph_node == "evidence_collection",
+            AgentTask.task_type == "evidence_collection",
+            AgentTask.status == "completed",
         ).order_by(AgentTask.id.desc()).first()
         runtime = dict((runtime_task.output_payload or {}).get("runtime") or {}) if runtime_task else {}
+        probe_tasks = db.query(AgentTask).filter(
+            AgentTask.graph_run_id == graph_run.id,
+            AgentTask.task_type == "probe",
+            AgentTask.status == "completed",
+        ).order_by(AgentTask.id.asc()).all()
+        probe_errors: list[dict[str, Any]] = []
+        for probe_task in probe_tasks:
+            probe_errors.extend(list((probe_task.output_payload or {}).get("errors") or []))
+        if probe_errors:
+            runtime["probe_errors"] = probe_errors[-10:]
         runtime["similar_cases"] = case_orchestrator._find_similar_closed_cases(db, case)
         return AgentExecutionContext(
             case_id=case.id, case_code=case.case_code, title=case.title, summary=case.summary or "",
@@ -416,9 +460,17 @@ class CaseGraphEngine:
             next_requests = []
             for candidate in raw.get("next_probe_requests") or []:
                 try:
-                    parsed = EvidenceRequest.model_validate(candidate).model_dump(mode="json")
-                    next_requests.append(parsed)
-                    requests.append(parsed)
+                    parsed = EvidenceRequest.model_validate(candidate)
+                    spec = tool_registry.get(parsed.probe_id)
+                    if spec is None:
+                        continue
+                    selectable, _sel_err = tool_registry.validate_agent_selection(spec, parsed.target.model_dump())
+                    params_ok, _param_err = tool_registry.validate_params(spec, parsed.parameters)
+                    if not selectable or not params_ok:
+                        continue
+                    dumped = parsed.model_dump(mode="json")
+                    next_requests.append(dumped)
+                    requests.append(dumped)
                 except Exception:
                     continue
             row = CaseHypothesis(

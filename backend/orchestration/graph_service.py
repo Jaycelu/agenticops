@@ -60,6 +60,9 @@ class GraphService:
                 idempotency_key=f"graph-force-cancel:{active.id}", payload={"reason": "force_restart"},
             )
         graph_run_id = f"gr_{uuid.uuid4().hex}"
+        enriched_input = dict(input_payload or {})
+        correlation_id = str(enriched_input.get("correlation_id") or f"cid_{uuid.uuid4().hex}")
+        enriched_input["correlation_id"] = correlation_id
         run = AgentGraphRun(
             id=graph_run_id,
             case_id=case_id,
@@ -67,7 +70,7 @@ class GraphService:
             status="queued",
             current_state=(case.status.value if hasattr(case.status, "value") else str(case.status)).upper(),
             current_node="normalize",
-            input_payload=input_payload,
+            input_payload=enriched_input,
             forced_from_run_id=forced_from,
             requested_by_user_id=principal.user_id if principal else None,
             requested_by_session_id=principal.session_id if principal else None,
@@ -94,6 +97,7 @@ class GraphService:
             goal="Normalize case state and establish graph execution context",
             idempotency_key="normalize:0",
             created_by="graph_service",
+            correlation_id=correlation_id,
         )
         case_timeline_service.append(
             db, case_id=case_id, graph_run_id=run.id, event_type="graph_run", title="Agent graph accepted",
@@ -123,6 +127,70 @@ class GraphService:
             raise
         db.refresh(run)
         return run, False
+
+    def resume(
+        self,
+        db: Session,
+        *,
+        case_id: int,
+        credential_id: int,
+        principal: Principal,
+    ) -> AgentGraphRun:
+        """Resume a waiting_human graph run with the supplied probe credential."""
+        run = db.query(AgentGraphRun).filter(
+            AgentGraphRun.case_id == case_id,
+            AgentGraphRun.status == "waiting_human",
+        ).order_by(AgentGraphRun.created_at.desc()).with_for_update().first()
+        if run is None:
+            case_exists = db.query(CaseRecord.id).filter(CaseRecord.id == case_id).first()
+            if case_exists is None:
+                raise LookupError("Case not found")
+            raise GraphConflict("No waiting_human graph run to resume")
+        tasks = db.query(AgentTask).filter(
+            AgentTask.graph_run_id == run.id,
+            AgentTask.status == "waiting_human",
+        ).order_by(AgentTask.id.asc()).all()
+        if not tasks:
+            raise GraphConflict("No waiting_human task to resume")
+        payload = dict(run.input_payload or {})
+        payload["credential_id"] = credential_id
+        correlation_id = str(payload.get("correlation_id") or f"cid_{uuid.uuid4().hex}")
+        payload["correlation_id"] = correlation_id
+        run.input_payload = payload
+        run.status = "queued"
+        run.next_run_at = datetime.now(timezone.utc)
+        run.lease_owner = None
+        run.lease_expires_at = None
+        for task in tasks:
+            task.status = "ready"
+            task.error_message = None
+            task.finished_at = None
+        case_timeline_service.append(
+            db,
+            case_id=case_id,
+            graph_run_id=run.id,
+            task_id=tasks[0].id,
+            event_type="human_resume",
+            title="Human input supplied: probe credential",
+            actor_type="human",
+            actor_id=str(principal.user_id),
+            correlation_id=correlation_id,
+            idempotency_key=f"human-resume:{run.id}:{credential_id}",
+            payload={"task_ids": [item.id for item in tasks]},
+        )
+        security_audit_service.append(
+            db,
+            event_type="agent_graph.resume",
+            outcome="success",
+            actor_user_id=principal.user_id,
+            actor_session_id=principal.session_id,
+            target_type="agent_graph_run",
+            target_id=run.id,
+            details={"case_id": case_id, "task_ids": [item.id for item in tasks]},
+        )
+        db.commit()
+        db.refresh(run)
+        return run
 
     @staticmethod
     def view(run: AgentGraphRun, *, already_running: bool = False) -> dict[str, Any]:

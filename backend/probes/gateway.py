@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from audit.service import security_audit_service
 from auth.schemas import Principal
 from config.settings import settings
+from database import SessionLocal
 from models.probe import ProbeRun, ProbeTemplateVersion
 from probes.catalog import ProbeCatalogError, probe_catalog
 from probes.redaction import redact_output
@@ -45,9 +46,17 @@ class ProbeGateway:
                 raise ProbeRejected("probe_capacity_exhausted")
             yield
         finally:
-            if slot_key is not None:
-                connection.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": slot_key})
-            connection.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": device_key})
+            try:
+                if db.in_transaction():
+                    db.rollback()
+            except Exception:
+                pass
+            for key in (slot_key, device_key):
+                if key is not None:
+                    try:
+                        connection.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": key})
+                    except Exception:
+                        logger.warning("probe advisory unlock failed key=%s", key)
 
     def run(self, db: Session, request: ProbeRequest, principal: Principal | None = None) -> ProbeResult:
         try:
@@ -112,11 +121,27 @@ class ProbeGateway:
             logger.warning("probe failed probe_id=%s run_id=%s error_type=%s", request.probe_id, run.id, type(exc).__name__)
             run.status = "failed"
             run.error_code = self._error_code(exc)
-            run.error_detail = str(exc)[:2000]
+            sanitized_detail, _, _ = redact_output(str(exc), max_bytes=2000)
+            run.error_detail = sanitized_detail[:2000]
             run.finished_at = func.now()
             self._audit(db, run, "failed", principal)
             db.commit()
             return ProbeResult(run_id=int(run.id), status="failed", error_code=run.error_code)
+
+    def run_isolated(self, request: ProbeRequest, principal: Principal | None = None) -> ProbeResult:
+        """Execute a probe on a dedicated DB session so callers' transactions are unaffected."""
+        probe_db = SessionLocal()
+        try:
+            result = self.run(probe_db, request, principal=principal)
+            if probe_db.in_transaction():
+                probe_db.commit()
+            return result
+        except Exception:
+            if probe_db.in_transaction():
+                probe_db.rollback()
+            raise
+        finally:
+            probe_db.close()
 
     def _record_rejection(
         self, db: Session, request: ProbeRequest, reason: str, principal: Principal | None

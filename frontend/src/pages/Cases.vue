@@ -37,7 +37,7 @@
           </div>
           <div class="case-title">{{ item.title }}</div>
           <div class="case-meta">
-            <span>{{ item.current_phase }}</span>
+            <span>{{ formatPhase(item.current_phase) }}</span>
             <span>{{ item.risk_level }}</span>
             <span>{{ item.device_ip || item.host || '-' }}</span>
           </div>
@@ -54,7 +54,7 @@
             <div class="detail-tags">
               <span class="pill app-pill">{{ selectedCase.case_code }}</span>
               <span class="pill app-pill">{{ formatStatus(selectedCase.status) }}</span>
-              <span class="pill app-pill">{{ selectedCase.current_phase }}</span>
+              <span class="pill app-pill">{{ formatPhase(selectedCase.current_phase) }}</span>
               <button
                 class="app-button app-button-primary run-agent-button"
                 :disabled="startingGraph || isGraphActive"
@@ -206,7 +206,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { casesApi, type CaseSummary } from '@/api/cases'
-import { CASE_STATUS_LABELS, CASE_PHASE_LABELS, formatStatus } from '@/utils/statusLabels'
+import { CASE_STATUS_LABELS, CASE_PHASE_LABELS, formatPhase, formatStatus } from '@/utils/statusLabels'
 
 const route = useRoute()
 const loading = ref(false)
@@ -414,26 +414,29 @@ watch(
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  color: #5e738f;
+  color: var(--app-text-muted);
   font-size: 12px;
 }
 
 .case-badge.status-open,
 .case-badge.status-triaged,
 .case-badge.status-investigating {
-  background: rgba(59, 130, 246, 0.12);
-  color: #0f5ae0;
+  background: var(--app-primary-soft);
+  color: var(--app-primary-text);
+  border-color: var(--app-primary-border);
 }
 
 .case-badge.status-planned {
-  background: rgba(245, 158, 11, 0.14);
-  color: #92400e;
+  background: var(--app-warning-soft);
+  color: var(--app-warning-text);
+  border-color: var(--app-warning-border);
 }
 
 .case-badge.status-resolved,
 .case-badge.status-closed {
-  background: rgba(34, 197, 94, 0.14);
-  color: #166534;
+  background: var(--app-success-soft);
+  color: var(--app-success-text);
+  border-color: var(--app-success-border);
 }
 
 .case-detail {
@@ -454,39 +457,38 @@ watch(
   flex-wrap: wrap;
 }
 
-.run-agent-button { min-height: 44px; }
 .graph-status { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .graph-status > div:first-child { display: flex; flex-direction: column; gap: 4px; }
-.graph-status-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; color: #475569; }
-.graph-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
-.section-label { color: #64748b; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.graph-status-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; color: var(--app-text-soft); }
+.graph-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
+.section-label { color: var(--app-text-muted); font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
 .section-heading h3 { margin: 3px 0 0; }
 .diagnostic-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(280px, .8fr); gap: 16px; }
 .timeline-panel { grid-row: span 2; }
 .timeline-list { list-style: none; margin: 0; padding: 0; }
 .timeline-item { position: relative; display: grid; grid-template-columns: 18px 1fr; gap: 10px; padding: 0 0 18px; }
-.timeline-item:not(:last-child)::before { content: ''; position: absolute; left: 6px; top: 12px; bottom: 0; width: 1px; background: #dbe4f0; }
-.timeline-dot { position: relative; z-index: 1; width: 12px; height: 12px; margin-top: 4px; border-radius: 50%; background: #64748b; box-shadow: 0 0 0 4px #fff; }
-.timeline-dot.event-case_state_transition { background: #0f5ae0; }
-.timeline-dot.event-critic { background: #dc2626; }
-.timeline-dot.event-evidence { background: #16a34a; }
+.timeline-item:not(:last-child)::before { content: ''; position: absolute; left: 6px; top: 12px; bottom: 0; width: 1px; background: var(--app-border); }
+.timeline-dot { position: relative; z-index: 1; width: 12px; height: 12px; margin-top: 4px; border-radius: 50%; background: var(--app-text-muted); box-shadow: 0 0 0 4px var(--app-surface); }
+.timeline-dot.event-case_state_transition { background: var(--app-primary); }
+.timeline-dot.event-critic { background: var(--app-danger); }
+.timeline-dot.event-evidence { background: var(--app-success); }
 .timeline-content { min-width: 0; }
-.timeline-content time { color: #64748b; font-size: 12px; }
-.timeline-content p { margin-top: 4px; color: #64748b; font-size: 12px; }
-.timeline-content .timeline-reason { color: #334155; font-size: 13px; }
+.timeline-content time { color: var(--app-text-muted); font-size: 12px; }
+.timeline-content p { margin-top: 4px; color: var(--app-text-muted); font-size: 12px; }
+.timeline-content .timeline-reason { color: var(--app-text-soft); font-size: 13px; }
 .hypothesis-list, .budget-list { display: flex; flex-direction: column; gap: 10px; }
-.hypothesis-card p { margin-top: 8px; color: #475569; font-size: 13px; }
-.confidence-row { display: grid; gap: 5px; margin-top: 12px; color: #475569; font-size: 12px; }
-.progress-track { width: 100%; height: 7px; overflow: hidden; border-radius: 999px; background: #e8eef6; }
-.progress-track span { display: block; height: 100%; border-radius: inherit; background: #0f5ae0; transition: width 200ms ease; }
+.hypothesis-card p { margin-top: 8px; color: var(--app-text-soft); font-size: 13px; }
+.confidence-row { display: grid; gap: 5px; margin-top: 12px; color: var(--app-text-soft); font-size: 12px; }
+.progress-track { width: 100%; height: 7px; overflow: hidden; border-radius: 999px; background: var(--app-bg-deep); }
+.progress-track span { display: block; height: 100%; border-radius: inherit; background: var(--app-primary); transition: width 200ms ease; }
 .evidence-counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
-.evidence-counts div { padding: 8px; border-radius: 10px; background: #f5f8fc; }
-.evidence-counts dt { color: #64748b; font-size: 11px; }
-.evidence-counts dd { margin: 3px 0 0; font-weight: 700; }
-.critic-result { padding-top: 8px; border-top: 1px solid #e2e8f0; }
-.budget-row > div:first-child { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 6px; color: #475569; font-size: 13px; }
-.budget-warning { color: #b91c1c; font-size: 13px; }
+.evidence-counts div { padding: 8px; border-radius: var(--app-radius-sm); background: var(--app-surface-subtle); }
+.evidence-counts dt { color: var(--app-text-muted); font-size: 12px; }
+.evidence-counts dd { margin: 3px 0 0; font-weight: 700; color: var(--app-text); }
+.critic-result { padding-top: 8px; border-top: 1px solid var(--app-border); }
+.budget-row > div:first-child { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 6px; color: var(--app-text-soft); font-size: 13px; }
+.budget-warning { color: var(--app-danger-text); font-size: 13px; }
 
 .detail-grid {
   display: grid;
@@ -506,7 +508,7 @@ watch(
 
 .detail-item p {
   margin-top: 8px;
-  color: #43566f;
+  color: var(--app-text-soft);
   font-size: 13px;
 }
 

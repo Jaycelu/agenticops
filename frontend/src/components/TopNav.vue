@@ -1,10 +1,25 @@
 <template>
   <aside class="sidebar-nav" aria-label="主导航">
     <div class="nav-logo">
-      <img src="/agenticops.jpg" alt="AgenticOps" class="logo-icon" />
-      <div class="brand-copy">
-        <strong>AgenticOps</strong>
-        <span>智能运维控制台</span>
+      <div class="nav-brand-left">
+        <img src="/agenticops.jpg" alt="AgenticOps" class="logo-icon" />
+        <div class="brand-copy">
+          <strong>AgenticOps</strong>
+          <span>智能运维控制台</span>
+        </div>
+      </div>
+      <div class="mobile-actions">
+        <button
+          type="button"
+          class="theme-toggle mobile-icon-btn"
+          :aria-label="currentTheme === 'dark' ? '切换为浅色主题' : '切换为暗色主题'"
+          :aria-pressed="currentTheme === 'dark'"
+          @click="toggleTheme"
+        >
+          <Sun v-if="currentTheme === 'dark'" :size="16" />
+          <Moon v-else :size="16" />
+        </button>
+        <button type="button" class="logout-button mobile-logout-btn" @click="logout">退出</button>
       </div>
     </div>
 
@@ -36,7 +51,18 @@
           <p>{{ auth.user?.roles.join(' / ') || '已认证用户' }}</p>
         </div>
       </div>
-      <button class="logout-button" @click="logout">退出登录</button>
+      <button
+        type="button"
+        class="theme-toggle"
+        :aria-label="currentTheme === 'dark' ? '切换为浅色主题' : '切换为暗色主题'"
+        :aria-pressed="currentTheme === 'dark'"
+        @click="toggleTheme"
+      >
+        <Sun v-if="currentTheme === 'dark'" :size="14" />
+        <Moon v-else :size="14" />
+        <span>{{ currentTheme === 'dark' ? '浅色模式' : '暗色模式' }}</span>
+      </button>
+      <button type="button" class="logout-button" @click="logout">退出登录</button>
       <span class="sidebar-version">{{ appVersion }}</span>
     </div>
   </aside>
@@ -46,19 +72,16 @@
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { currentTheme, toggleTheme } from '@/utils/theme'
 import packageJson from '../../package.json'
 import {
   Activity,
-  Bell,
   Brain,
   House,
-  MemoryStick,
-  Radio,
-  Server,
-  Settings,
+  Moon,
   ShieldCheck,
-  Ticket,
-  FileText
+  Sun,
+  Ticket
 } from 'lucide-vue-next'
 
 type NavItem = {
@@ -72,31 +95,13 @@ type NavSection = { title: string; items: NavItem[] }
 
 const rawNavSections: NavSection[] = [
   {
-    title: '指挥层',
+    title: '智能运维中心',
     items: [
-      { path: '/', label: '驾驶舱', icon: House },
-      { path: '/cases', label: 'Case 中心', icon: Activity },
-      { path: '/fabric', label: '执行中心', icon: ShieldCheck }
-    ]
-  },
-  {
-    title: '智能层',
-    items: [
-      { path: '/agents', label: '智能体中心', icon: Brain },
-      { path: '/memories', label: '记忆中心', icon: MemoryStick }
-    ]
-  },
-  {
-    title: '观测层',
-    items: [
-      { path: '/events', label: '事件中心', icon: Radio },
-      { path: '/logs', label: '日志中心', icon: FileText },
-      { path: '/zabbix', label: 'Zabbix 中心', icon: Bell },
-      { path: '/assets', label: '资产拓扑', icon: Server },
-      { path: '/tickets', label: '工单', icon: Ticket },
-      { path: '/settings', label: '设置', icon: Settings },
-      { path: '/identity', label: '身份与权限', icon: ShieldCheck, permission: 'identities.manage' },
-      { path: '/webhooks', label: 'Webhook', icon: Radio, permission: 'webhooks.manage' }
+      { path: '/', label: '值班驾驶舱', icon: House },
+      { path: '/v2', label: 'Incident 调查画布', icon: Brain },
+      { path: '/approvals-tickets', label: '审批与工单', icon: Ticket },
+      { path: '/skills-policy', label: 'Skills & 策略', icon: Activity },
+      { path: '/system-audit', label: '系统与审计', icon: ShieldCheck }
     ]
   }
 ]
@@ -126,9 +131,9 @@ const appVersion = `v${packageJson.version}`
   flex: 0 0 232px;
   min-height: 100vh;
   overflow-y: auto;
-  color: #f8fafc;
-  background: #111827;
-  border-right: 1px solid #263244;
+  color: var(--app-text);
+  background: var(--app-surface);
+  border-right: 1px solid var(--app-border);
   padding: 18px 12px 14px;
   display: flex;
   flex-direction: column;
@@ -138,29 +143,43 @@ const appVersion = `v${packageJson.version}`
 .nav-logo {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
   padding: 2px 8px 16px;
-  border-bottom: 1px solid #263244;
+  border-bottom: 1px solid var(--app-border);
+}
+
+.nav-brand-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mobile-actions {
+  display: none;
+  align-items: center;
+  gap: 8px;
 }
 
 .nav-logo strong {
   display: block;
   font-size: 16px;
   line-height: 1.2;
-  color: #f8fafc;
+  color: var(--app-text);
 }
 
 .brand-copy span {
   display: block;
   margin-top: 3px;
-  color: #8f9bad;
+  color: var(--app-text-muted);
   font-size: 12px;
 }
 
 .logo-icon {
   width: 34px;
   height: 34px;
-  border: 1px solid #354157;
+  border: 1px solid var(--app-border);
   border-radius: 6px;
 }
 
@@ -171,12 +190,34 @@ const appVersion = `v${packageJson.version}`
   gap: 16px;
 }
 
+.theme-toggle {
+  display: inline-flex;
+  min-height: 36px;
+  padding: 6px 10px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--app-text-soft);
+  background: transparent;
+  border: 1px solid var(--app-border);
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.theme-toggle:hover {
+  color: var(--app-text);
+  background: var(--app-surface-subtle);
+  border-color: var(--app-border-strong);
+}
+
 .logout-button {
   min-height: 36px;
   padding: 6px 10px;
-  color: #b9c2cf;
+  color: var(--app-text-soft);
   background: transparent;
-  border: 1px solid #354157;
+  border: 1px solid var(--app-border);
   border-radius: 6px;
   font-size: 12px;
   cursor: pointer;
@@ -184,9 +225,9 @@ const appVersion = `v${packageJson.version}`
 }
 
 .logout-button:hover {
-  color: #fff;
-  background: #1b2535;
-  border-color: #536078;
+  color: var(--app-text);
+  background: var(--app-surface-subtle);
+  border-color: var(--app-border-strong);
 }
 
 .nav-section {
@@ -197,7 +238,7 @@ const appVersion = `v${packageJson.version}`
 
 .section-title {
   padding: 0 10px;
-  color: #778397;
+  color: var(--app-text-muted);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -215,7 +256,7 @@ const appVersion = `v${packageJson.version}`
   align-items: center;
   gap: 9px;
   padding: 9px 10px;
-  color: #aeb8c7;
+  color: var(--app-text-soft);
   text-decoration: none;
   border: 1px solid transparent;
   border-radius: 6px;
@@ -233,14 +274,14 @@ const appVersion = `v${packageJson.version}`
 }
 
 .nav-item:hover {
-  color: #f8fafc;
-  background: #1b2535;
+  color: var(--app-text);
+  background: var(--app-surface-subtle);
 }
 
 .nav-item.active {
-  color: #fff;
-  background: #233251;
-  border-color: #30456d;
+  color: var(--app-primary-text);
+  background: var(--app-primary-soft);
+  border-color: var(--app-primary-border);
   font-weight: 600;
 }
 
@@ -251,7 +292,7 @@ const appVersion = `v${packageJson.version}`
   top: 8px;
   bottom: 8px;
   width: 3px;
-  background: #6f94ff;
+  background: var(--app-primary);
   border-radius: 2px;
 }
 
@@ -259,7 +300,7 @@ const appVersion = `v${packageJson.version}`
   display: grid;
   gap: 10px;
   padding: 12px 8px 0;
-  border-top: 1px solid #263244;
+  border-top: 1px solid var(--app-border);
 }
 
 .user-row {
@@ -276,9 +317,9 @@ const appVersion = `v${packageJson.version}`
   flex: 0 0 30px;
   align-items: center;
   justify-content: center;
-  color: #dfe7ff;
-  background: #233251;
-  border: 1px solid #354a74;
+  color: var(--app-primary-text);
+  background: var(--app-primary-soft);
+  border: 1px solid var(--app-primary-border);
   border-radius: 50%;
   font-size: 12px;
   font-weight: 700;
@@ -297,19 +338,19 @@ const appVersion = `v${packageJson.version}`
 }
 
 .user-copy strong {
-  color: #eef2f7;
+  color: var(--app-text);
   font-size: 13px;
 }
 
 .user-copy p {
   margin-top: 2px;
-  color: #8f9bad;
+  color: var(--app-text-muted);
   font-size: 11px;
 }
 
 .sidebar-version {
-  color: #69768a;
-  font-size: 11px;
+  color: var(--app-text-muted);
+  font-size: 12px;
   text-align: center;
 }
 
@@ -329,11 +370,27 @@ const appVersion = `v${packageJson.version}`
     padding: 0 4px 10px;
   }
 
+  .mobile-actions {
+    display: flex;
+    flex-shrink: 0;
+  }
+
+  .mobile-icon-btn,
+  .mobile-logout-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+
   .nav-sections {
     display: block;
     overflow-x: auto;
     white-space: nowrap;
-    scrollbar-width: thin;
+    scrollbar-width: none;
+  }
+
+  .nav-sections::-webkit-scrollbar {
+    display: none;
   }
 
   .nav-section {
@@ -351,8 +408,8 @@ const appVersion = `v${packageJson.version}`
   }
 
   .nav-item {
-    min-height: 40px;
-    padding: 8px 10px;
+    min-height: 44px;
+    padding: 8px 12px;
   }
 
   .nav-item.active::after {
@@ -362,6 +419,15 @@ const appVersion = `v${packageJson.version}`
   }
 
   .sidebar-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 4px 0;
+  }
+
+  .sidebar-foot .theme-toggle,
+  .sidebar-foot .logout-button,
+  .sidebar-foot .sidebar-version {
     display: none;
   }
 }

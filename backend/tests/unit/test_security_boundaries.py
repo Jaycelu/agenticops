@@ -111,3 +111,41 @@ def test_sensitive_routes_reject_anonymous_requests_before_domain_logic() -> Non
     )
     assert response.status_code == 401
     assert response.json()["detail"] == "api_token_required"
+
+
+def test_redact_output_scrubs_prefixed_cli_secrets_and_pem_blocks() -> None:
+    from probes.redaction import redact_output
+
+    sample = "\n".join([
+        "enable secret 5 $1$abc$def",
+        "username admin password 7 0822455D0A16",
+        "snmp-server community private123 RO",
+        "Authorization: Basic dXNlcjpwYXNz",
+        "Cookie: session=secretvalue",
+        "api_key=sk-1234567890",
+        "-----BEGIN RSA PRIVATE KEY-----",
+        "MIIEowIBAAKCAQEA",
+        "-----END RSA PRIVATE KEY-----",
+        "interface GigabitEthernet0/1",
+    ])
+    redacted, count, truncated = redact_output(sample, max_bytes=4096)
+    assert not truncated
+    assert count >= 6
+    for leaked in ("$1$abc$def", "0822455D0A16", "private123", "dXNlcjpwYXNz", "secretvalue", "sk-1234567890", "MIIEowIBAAKCAQEA"):
+        assert leaked not in redacted
+    assert "interface GigabitEthernet0/1" in redacted
+
+
+def test_ssh_mutation_executor_rejects_shell_metachars_bool_ids_and_dry_run() -> None:
+    import asyncio
+    from services.ssh_mutation_executor import SSHMutationExecutor
+
+    executor = SSHMutationExecutor()
+    assert not executor.validate_config({"commands": ["show ver; reboot"], "credential_id": 1, "netbox_device_id": 1})
+    assert not executor.validate_config({"commands": ["display ver | grep x"], "credential_id": 1, "netbox_device_id": 1})
+    assert not executor.validate_config({"commands": ["interface g0/1"], "credential_id": True, "netbox_device_id": 1})
+    assert not executor.validate_config({"commands": ["interface g0/1"], "credential_id": 1, "netbox_device_id": 0})
+    assert executor.validate_config({"commands": ["interface GigabitEthernet0/1"], "credential_id": 1, "netbox_device_id": 2})
+
+    res = asyncio.run(executor.execute(1, {"commands": ["interface g0/1"], "credential_id": 1, "netbox_device_id": 2, "dry_run": True}, {}))
+    assert res["status"] == "aborted"

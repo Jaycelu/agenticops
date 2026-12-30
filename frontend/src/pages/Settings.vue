@@ -1847,7 +1847,7 @@ button:disabled,
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--app-bg-deep);
+  background: var(--app-scrim);
 }
 
 .modal-content {

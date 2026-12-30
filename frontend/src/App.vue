@@ -9,7 +9,7 @@
 
 <style>
 #app {
-  height: 100vh;
-  width: 100vw;
+  min-height: 100vh;
+  width: 100%;
 }
 </style>

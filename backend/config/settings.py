@@ -120,6 +120,38 @@ class Settings(BaseSettings):
     ticket_system_api_key: str = ""
     ticket_system_timeout_seconds: int = 15
 
+    # AgenticOps v2: MCP Hub, Elastic dual-mode, NetBox branching, Skills, Kill Switch
+    elk_mcp_mode: str = "auto"  # auto | native_agent_builder | compat_fastmcp
+    elk_kibana_url: str = ""
+    elk_api_key: str = ""
+    elk_version_hint: str = ""  # optional: e.g. "7.17", "8.15", "9.3"
+    netbox_mcp_url: str = ""
+    netbox_branching_enabled: bool = False
+    zabbix_mcp_url: str = ""
+    zabbix_api_token: str = ""
+    skills_dir: str = ""  # defaults to repo_root/skills when empty
+    v2_global_agent_paused: bool = False
+    v2_paused_site_ids: str = ""
+    v2_max_diagnostic_rounds: int = 2
+    v2_max_llm_calls: int = 6
+    v2_max_probe_calls: int = 4
+    v2_proactive_enabled: bool = True
+
+    # Phase 3: IM approval adapters (HMAC-signed callbacks + one-time tokens)
+    wecom_approval_secret: str = ""
+    dingtalk_approval_secret: str = ""
+    feishu_approval_secret: str = ""
+    im_approval_token_ttl_minutes: int = 15
+
+    # Phase 4: ITSM ticket adapters (Jira / ServiceNow)
+    jira_base_url: str = ""
+    jira_email: str = ""
+    jira_api_token: str = ""
+    jira_project_key: str = "NETOPS"
+    servicenow_base_url: str = ""
+    servicenow_username: str = ""
+    servicenow_password: str = ""
+
     # Splunk webhook integration
     splunk_webhook_token: str = ""
 

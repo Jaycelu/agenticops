@@ -2,7 +2,7 @@
 
 > Network operations system for NetBox, ELK, Zabbix, multi-agent analysis, execution workflows, and operational memory.
 
-Current release: **v0.2.1**
+Current release: **v0.2.2**
 
 [简体中文 README](./README.md)
 
@@ -30,6 +30,18 @@ AgenticOps normalizes infrastructure signals into a single workflow:
 - Source-oriented workspaces for assets, logs, Zabbix, tickets, and settings
 
 Case diagnosis now runs as a durable asynchronous graph. The Supervisor creates conditional tasks from evidence and budget state; strict Evidence Requests pass through Tool Registry, PolicyGuard and Probe Gateway; an independent Diagnostic Critic searches for counter-evidence; and the Worker recovers expired leases with heartbeat renewal. The graph still stops after Safety Review in Observe-only mode and never autonomously performs a device change. See [Multi-Agent Diagnostic Architecture](./docs/MULTI_AGENT_DIAGNOSTIC_ARCHITECTURE.md) and [Migration 0011](./docs/MIGRATION_0011_MULTI_AGENT_GRAPH.md).
+
+### What changed in v0.2.2
+
+See [CHANGELOG.md](./CHANGELOG.md) for the full release history.
+
+- **Durable LangGraph v2 orchestrator (`backend/v2_graph/`)**: Built on `LangGraph` + `AsyncPostgresSaver` reusing PostgreSQL 16, with native `interrupt()` / `Command(resume=...)` HITL approvals, non-overwriting evidence reducer, deterministic `diagnostic_critic` & `safety_critic`, and Windows `SelectorEventLoop` compatibility.
+- **Unified MCPHub & Elastic dual-mode router (`backend/mcphub/`)**: Supports both Elastic 9.2/9.3+ native Kibana Agent Builder MCP and ELK 7.x/8.x read-only compatibility mode (forced `@timestamp` window, `LIMIT <= 200`, write keywords blocked), NetBox/Zabbix MCP clients, and read-only `ProbeGateway` `MCPServer` wrapper.
+- **Git-versioned `SKILL.md` progressive disclosure (`skills/`, `backend/skills_engine/`)**: 4 network triage skills (`bgp-flap-triage`, `interface-crc-errors`, `high-cpu-control-plane`, `link-down-impact-analysis`) with Tier-1/2/3 loading, path-traversal protection, tool allowlist intersection, and autonomy capping.
+- **Proactive Watcher & multi-vendor CLI parser**: 4 zero-LLM early-warning rules (`backend/proactive/`) with 24h PostgreSQL dedup persistence, plus `backend/probes/parser.py` covering Huawei VRP, H3C Comware, Cisco IOS/NX-OS, and Juniper Junos.
+- **Persistent controls, signed IM approvals, ITSM & Eval Suite**: PG16-backed Kill Switch & L0–L5 autonomy slider (hard-clamped to `L1` in `OBSERVE_ONLY`), HMAC-SHA256 + one-time hashed token anti-replay callbacks for WeCom/DingTalk/Feishu with SoD, Jira/ServiceNow adapters, NetBox Branching gate, and reproducible Eval Suite (`POST /api/v2/eval/run`).
+- **5-page AI Canvas UI convergence & unified theme**: Collapsed 14 nav entries into 5 core pages (`Dashboard`, `Incident Canvas`, `Approvals & Tickets`, `Skills & Policy`, `System & Audit`), deleted redundant `Assets.vue` / `Logs.vue` / `Zabbix.vue` and dead frontend API clients (redirected to MCP deep-links), unified `--app-*` semantic tokens across light/dark themes including the sidebar, and verified desktop (`1440x900`) and mobile (`390x844`) layouts in Chrome.
+- **Security hardening & dead code removal**: Hardened auth login-tx binding and rate limiting, fail-closed policy/execution guards, pinned SSH host keys, secret redaction, streaming webhook caps, SoD self-approval block, and `dry_run` preview schema bug fix; removed legacy `backend/api/compat.py`, `backend/compat/*`, and `backend/services/automation_orchestrator.py`.
 
 ### What changed in v0.2.1
 

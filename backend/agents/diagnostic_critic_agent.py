@@ -5,6 +5,7 @@ from typing import Any
 
 from agents.base import BaseOpsAgent
 from agents.schemas import AgentDecision, AgentExecutionContext
+from config.settings import settings
 from models.agenticops import AgentType
 
 
@@ -13,6 +14,7 @@ class DiagnosticCriticAgent(BaseOpsAgent):
 
     agent_type = AgentType.INSIGHT
     agent_name = "Diagnostic Critic Agent"
+    uses_llm = False
 
     async def run(self, context: AgentExecutionContext) -> AgentDecision:
         hypotheses = list(context.runtime.get("hypotheses") or [])
@@ -31,7 +33,7 @@ class DiagnosticCriticAgent(BaseOpsAgent):
                 collected = evidence_by_id[item].get("collected_at")
                 if collected and getattr(collected, "tzinfo", None) is None:
                     collected = collected.replace(tzinfo=timezone.utc)
-                if collected and (datetime.now(timezone.utc) - collected).total_seconds() > 3600:
+                if collected and (datetime.now(timezone.utc) - collected).total_seconds() > settings.hypothesis_evidence_max_age_seconds:
                     stale.append(item)
             if contradicting:
                 findings.append({"code": "contradiction", "hypothesis": hypothesis.get("hypothesis_code"), "evidence_ids": contradicting})

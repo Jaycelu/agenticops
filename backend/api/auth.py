@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+from collections import defaultdict, deque
 from datetime import datetime, timezone
 from urllib.parse import urlencode, urlparse
 
@@ -20,6 +22,26 @@ from models.auth import ApiToken
 
 
 router = APIRouter(prefix="/api/auth", tags=["authentication"])
+
+_LOGIN_BINDING_COOKIE = "agenticops_login_tx"
+_RATE_WINDOW_SECONDS = 300
+_RATE_MAX_PER_IP = 20
+_RATE_MAX_PER_ACCOUNT = 10
+_login_attempts_ip: dict[str, deque[float]] = defaultdict(deque)
+_login_attempts_account: dict[str, deque[float]] = defaultdict(deque)
+
+
+def _record_and_check_rate_limit(key_map: dict[str, deque[float]], key: str, limit: int) -> None:
+    now = time.monotonic()
+    bucket = key_map[key]
+    while bucket and now - bucket[0] > _RATE_WINDOW_SECONDS:
+        bucket.popleft()
+    if len(bucket) >= limit:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="too_many_login_attempts",
+        )
+    bucket.append(now)
 
 
 class CredentialLoginRequest(BaseModel):
@@ -109,6 +131,13 @@ async def credential_login(
     request: Request,
     db: Session = Depends(get_db),
 ):
+    client_ip = _client_ip(request) or "unknown"
+    _record_and_check_rate_limit(_login_attempts_ip, f"{provider_key}:{client_ip}", _RATE_MAX_PER_IP)
+    _record_and_check_rate_limit(
+        _login_attempts_account,
+        f"{provider_key}:{client_ip}:{payload.username.strip().lower()}",
+        _RATE_MAX_PER_ACCOUNT,
+    )
     try:
         result = await authentication_service.authenticate_credentials(
             db,
@@ -120,6 +149,7 @@ async def credential_login(
         )
     except AuthenticationFailed as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="authentication_failed") from exc
+    _login_attempts_account.pop(f"{provider_key}:{client_ip}:{payload.username.strip().lower()}", None)
     return _login_response(result)
 
 
@@ -133,7 +163,17 @@ async def redirect_login_start(provider_key: str, request: Request, db: Session 
         )
     except AuthenticationFailed as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="authentication_start_failed") from exc
-    return RedirectResponse(start.redirect_url, status_code=status.HTTP_302_FOUND)
+    response = RedirectResponse(start.redirect_url, status_code=status.HTTP_302_FOUND)
+    response.set_cookie(
+        _LOGIN_BINDING_COOKIE,
+        start.browser_binding,
+        httponly=True,
+        secure=settings.auth_cookie_secure,
+        samesite=settings.auth_cookie_samesite,
+        path="/api/auth/callback",
+        max_age=settings.auth_login_transaction_ttl_minutes * 60,
+    )
+    return response
 
 
 async def _complete_callback(
@@ -142,6 +182,7 @@ async def _complete_callback(
     request_data: dict[str, str],
     db: Session,
 ):
+    browser_binding = request.cookies.get(_LOGIN_BINDING_COOKIE)
     try:
         result = await authentication_service.complete_redirect_login(
             db,
@@ -150,14 +191,18 @@ async def _complete_callback(
             request_data=request_data,
             client_ip=_client_ip(request),
             user_agent=request.headers.get("user-agent"),
+            browser_binding=browser_binding,
         )
     except AuthenticationFailed:
         query = urlencode({"status": "failed"})
-        return RedirectResponse(f"{settings.frontend_url.rstrip('/')}/auth/callback?{query}", status_code=303)
+        response = RedirectResponse(f"{settings.frontend_url.rstrip('/')}/auth/callback?{query}", status_code=303)
+        response.delete_cookie(_LOGIN_BINDING_COOKIE, path="/api/auth/callback")
+        return response
     response = RedirectResponse(
         f"{settings.frontend_url.rstrip('/')}/auth/callback?{urlencode({'status': 'success'})}",
         status_code=303,
     )
+    response.delete_cookie(_LOGIN_BINDING_COOKIE, path="/api/auth/callback")
     _set_auth_cookies(response, result.credentials)
     return response
 

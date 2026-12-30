@@ -343,8 +343,8 @@ class SSHService:
             sock.close()
 
         client = paramiko.SSHClient()
-        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         try:
+            self._apply_pinned_host_key_policy(client, db, netbox_device_id, credential.port)
             connect_params = self._build_connect_params(credential, device_ip)
             client.connect(**connect_params)
             status = "success"
@@ -371,6 +371,31 @@ class SSHService:
             message,
             error_detail,
             elapsed_ms=int((time.time() - started_at) * 1000),
+        )
+
+    @staticmethod
+    def _apply_pinned_host_key_policy(
+        client: paramiko.SSHClient,
+        db: Session,
+        netbox_device_id: int,
+        port: int,
+    ) -> None:
+        from models.probe import DeviceHostKey
+        from probes.ssh_transport import HostKeyRejected, PinnedHostKeyPolicy
+
+        host_key = (
+            db.query(DeviceHostKey)
+            .filter(
+                DeviceHostKey.netbox_device_id == netbox_device_id,
+                DeviceHostKey.port == port,
+                DeviceHostKey.active.is_(True),
+            )
+            .first()
+        )
+        if host_key is None:
+            raise HostKeyRejected("device_host_key_not_registered")
+        client.set_missing_host_key_policy(
+            PinnedHostKeyPolicy(host_key.algorithm, host_key.fingerprint_sha256)
         )
 
     def _persist_connectivity(
@@ -425,7 +450,7 @@ class SSHService:
             raise ValueError("device primary ip is missing")
 
         client = paramiko.SSHClient()
-        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        self._apply_pinned_host_key_policy(client, db, netbox_device_id, credential.port)
         results: List[Dict[str, Any]] = []
 
         try:

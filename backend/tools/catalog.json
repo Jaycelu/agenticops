@@ -91,7 +91,12 @@
       "modes": ["execute"],
       "executable": true,
       "allowed_commands": [],
-      "blocked_patterns": [],
+      "blocked_patterns": [
+        "[\\r\\n;`<>|]|&&|\\$\\(",
+        "(?i)\\b(?:reload|reboot|erase|delete|format|mkfs|reset\\s+saved-configuration)\\b",
+        "(?i)\\brm\\s+-rf\\b",
+        "(?i)\\b(?:password|passwd|secret|community|private-key|pre-shared-key|api_key|apikey)\\b"
+      ],
       "requires_approval": true,
       "timeout": 60,
       "audit": true,

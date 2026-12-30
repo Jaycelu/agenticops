@@ -1,10 +1,9 @@
 <template>
   <div class="dashboard-page app-page">
     <div class="dashboard-shell">
-      <header class="hero-card">
+      <header class="app-page-header hero-card">
         <div class="app-page-copy hero-copy">
-          <span class="eyebrow">运营总览</span>
-          <h1>AgenticOps 驾驶舱</h1>
+          <h1>值班驾驶舱</h1>
           <p>统一查看事件降噪、根因分析、Case 处置与智能体运行状态。</p>
         </div>
         <div class="hero-actions app-actions">
@@ -12,7 +11,7 @@
           <button class="app-button app-button-secondary" :disabled="loading" @click="loadDashboard">
             {{ loading ? '刷新中…' : '刷新数据' }}
           </button>
-          <button class="app-button app-button-primary" @click="router.push('/events')">进入事件中心</button>
+          <button class="app-button app-button-primary" @click="router.push('/v2')">打开 Incident 画布</button>
         </div>
       </header>
 
@@ -43,6 +42,7 @@
         <article class="panel-card app-panel">
           <div class="panel-head">
             <h2>事件量趋势（近 24h）</h2>
+            <span class="app-muted" style="font-size: 12px">滚动 24 小时 · 基于最近 200 条事件样本</span>
           </div>
           <TrendChart
             :series="trendSeries"
@@ -296,7 +296,7 @@ import { fabricApi } from '@/api/fabric'
 import { memoriesApi } from '@/api/memories'
 import { settingsApi, type IntegrationConfig } from '@/api/settings'
 import TrendChart from '@/components/TrendChart.vue'
-import { formatStatus } from '@/utils/statusLabels'
+import { formatPhase, formatStatus } from '@/utils/statusLabels'
 interface TrendSeries { label: string; color: string; values: number[] }
 
 const router = useRouter()
@@ -414,10 +414,6 @@ function formatTime(value?: string | null): string {
   return new Date(value).toLocaleString('zh-CN')
 }
 
-const phaseLabels: Record<string, string> = {
-  intake: '事件接入', evidence: '证据收集', analysis: '证据分析', planning: '处置规划',
-  approval: '等待审批', execution: '执行处置', verification: '效果验证', closure: '闭环归档'
-}
 const severityLabels: Record<string, string> = {
   disaster: '灾难', critical: '严重', high: '高', average: '一般', medium: '中', warning: '警告', info: '提示', low: '低'
 }
@@ -431,8 +427,7 @@ function displayStatus(value?: string | null): string {
 }
 
 function displayPhase(value?: string | null): string {
-  if (!value) return '-'
-  return phaseLabels[value.toLowerCase()] || value
+  return formatPhase(value) || '-'
 }
 
 function displaySeverity(value?: string | null): string {
@@ -449,7 +444,11 @@ async function loadDashboard() {
   loading.value = true
   message.value = ''
   try {
-    const [caseData, healthData, memoryData, fabricData, recentData, resolvedData, eventData, clusterData, rootCauseData, integrationData] = await Promise.all([
+    const sections = [
+      'Case 概览', '智能体健康', '记忆概览', '执行概览',
+      '最近 Case', '已解决 Case', '事件列表', '热点聚类', '根因候选', '数据源集成',
+    ]
+    const results = await Promise.allSettled([
       casesApi.getOverview(),
       agentsApi.getHealth(),
       memoriesApi.getOverview(),
@@ -461,27 +460,44 @@ async function loadDashboard() {
       eventsApi.listRootCauses({ limit: 4 }),
       settingsApi.getIntegrations(),
     ])
-    caseOverview.value = caseData
-    agentHealth.value = healthData.items || []
-    memoryOverview.value = memoryData
-    fabricOverview.value = fabricData
-    recentCases.value = recentData.items || []
-    recentResolvedCases.value = resolvedData.items || []
-    recentEvents.value = eventData.events || []
-    hotClusters.value = clusterData.clusters || []
-    rootCauseCandidates.value = rootCauseData.items || []
-    integrations.value = integrationData.data || []
-    // Populate trend chart (24h event volume)
-    trendLabels.value = Array.from({ length: 24 }, (_, i) => `${String(i).padStart(2, '0')}:00`)
-    const eventVolumes = recentEvents.value.reduce<number[]>((acc, item) => {
-      if (!item.occurred_at) return acc
-      const hour = new Date(item.occurred_at).getHours()
-      acc[hour] = (acc[hour] || 0) + 1
-      return acc
-    }, Array(24).fill(0))
-    trendSeries.value = [
-      { label: '事件量', color: '--app-primary', values: eventVolumes },
-    ]
+    const failed: string[] = []
+    results.forEach((res, idx) => {
+      if (res.status === 'rejected') failed.push(sections[idx])
+    })
+    if (results[0].status === 'fulfilled') caseOverview.value = results[0].value
+    if (results[1].status === 'fulfilled') agentHealth.value = results[1].value.items || []
+    if (results[2].status === 'fulfilled') memoryOverview.value = results[2].value
+    if (results[3].status === 'fulfilled') fabricOverview.value = results[3].value
+    if (results[4].status === 'fulfilled') recentCases.value = results[4].value.items || []
+    if (results[5].status === 'fulfilled') recentResolvedCases.value = results[5].value.items || []
+    if (results[6].status === 'fulfilled') {
+      recentEvents.value = results[6].value.events || []
+      // Build rolling 24-hour buckets ending at the current hour.
+      const now = new Date()
+      const currentHourStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours()).getTime()
+      const windowStart = currentHourStart - 23 * 3600 * 1000
+      trendLabels.value = Array.from({ length: 24 }, (_, i) => {
+        const dt = new Date(windowStart + i * 3600 * 1000)
+        return `${String(dt.getHours()).padStart(2, '0')}:00`
+      })
+      const eventVolumes = Array(24).fill(0)
+      for (const item of recentEvents.value) {
+        if (!item.occurred_at) continue
+        const ts = Date.parse(item.occurred_at)
+        if (!Number.isFinite(ts) || ts < windowStart || ts > now.getTime()) continue
+        const bucketIdx = Math.floor((ts - windowStart) / (3600 * 1000))
+        if (bucketIdx >= 0 && bucketIdx < 24) eventVolumes[bucketIdx] += 1
+      }
+      trendSeries.value = [
+        { label: '事件量', color: '--app-primary', values: eventVolumes },
+      ]
+    }
+    if (results[7].status === 'fulfilled') hotClusters.value = results[7].value.clusters || []
+    if (results[8].status === 'fulfilled') rootCauseCandidates.value = results[8].value.items || []
+    if (results[9].status === 'fulfilled') integrations.value = results[9].value.data || []
+    if (failed.length) {
+      message.value = `部分数据加载失败（${failed.join('、')}），其余模块已正常展示。`
+    }
     updatedAt.value = new Date().toISOString()
   } catch (error: any) {
     message.value = error?.response?.data?.detail || '加载驾驶舱失败'
@@ -631,7 +647,7 @@ onMounted(async () => {
 
 .bar-track {
   height: 7px;
-  background: #e8ebef;
+  background: var(--app-bg-deep);
   border-radius: 2px;
   overflow: hidden;
 }

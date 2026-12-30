@@ -26,7 +26,9 @@ class CSRFMiddleware:
             await self.app(scope, receive, send)
             return
         path = scope.get("path", "")
-        if path.startswith(EXEMPT_PATH_PREFIXES):
+        if path.startswith(EXEMPT_PATH_PREFIXES) or (
+            path.startswith("/api/v2/approvals/im/") and path.endswith("/callback")
+        ):
             await self.app(scope, receive, send)
             return
 
